@@ -197,8 +197,10 @@ export function createPaperHost({ dir, now = () => Date.now(), log = () => {} })
         P.setPaperRemote(null)
         P.paperBind(slot)
         P.setPaperPendingLev(rec.plev?.[slot] ?? {})
+        P.setPaperPendingIso?.(rec.piso?.[slot] ?? {})
         const out = fn(P)
         rec.plev = { ...(rec.plev ?? {}), [slot]: P.getPaperPendingLev() }
+        if (P.getPaperPendingIso) rec.piso = { ...(rec.piso ?? {}), [slot]: P.getPaperPendingIso() }
         write(o, rec)
         return out
       } finally { P.paperBind('main'); globalThis.localStorage = prev }
@@ -255,7 +257,8 @@ export async function loadMarket(post, coins, prev = null) {
   if (Date.now() - metaAt > 600_000 || missing.length) {
     assets = {}; funding = {}
     const addMeta = (mc) => (mc?.[0]?.universe ?? []).forEach((u, i) => {
-      assets[u.name] = { index: i, szDecimals: u.szDecimals ?? 6, maxLeverage: u.maxLeverage ?? 50 }
+      // isolatedOnly: some HIP-3 markets forbid cross (same rule as assetrules.js).
+      assets[u.name] = { index: i, szDecimals: u.szDecimals ?? 6, maxLeverage: u.maxLeverage ?? 50, isolatedOnly: !!(u.onlyIsolated || u.marginMode === 'strictIsolated' || u.marginMode === 'noCross') }
       const f = parseFloat(mc?.[1]?.[i]?.funding)
       if (Number.isFinite(f)) funding[u.name] = f
     })

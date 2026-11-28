@@ -43,7 +43,7 @@ const posts = []
 const post = async (body) => {
   posts.push(body)
   if (body.type === 'allMids') return body.dex === 'xyz' ? { ...xyz } : { ...main }
-  if (body.type === 'metaAndAssetCtxs' && body.dex === 'xyz') return [{ universe: [{ name: 'xyz:NVDA', szDecimals: 3, maxLeverage: 10 }] }, [{ funding: '0.00001' }]]
+  if (body.type === 'metaAndAssetCtxs' && body.dex === 'xyz') return [{ universe: [{ name: 'xyz:NVDA', szDecimals: 3, maxLeverage: 10, marginMode: 'noCross' }] }, [{ funding: '0.00001' }]]
   if (body.type === 'metaAndAssetCtxs') return [{ universe: Object.keys(main).map(n => ({ name: n, szDecimals: 3, maxLeverage: 20 })) }, Object.keys(main).map(() => ({ funding: '0.00001' }))]
   return {}
 }
@@ -71,6 +71,8 @@ try {
   const fullShare = o1.equity * 0.98 * 2 / 3
   t('…smaller than the equal share it could not afford', opened && opened.sz * 200 < fullShare - 1, { notional: opened?.sz * 200, fullShare })
   t('…at HIP-3 leverage it is allowed (≤ 10×)', nv && nv.lev <= 10, nv)
+  // xyz:NVDA is stubbed isolated-only (marginMode noCross), as some HIP-3 markets are.
+  t('…and isolated, because that market forbids cross', nv && nv.cross === false, nv)
 
   t('the free margin went to it, nearly all of it', (o2.cash ?? 0) < 10, o2.cash)
 } finally {

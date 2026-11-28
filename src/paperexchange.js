@@ -107,7 +107,7 @@ export function installPaperExchange({ secret, slot, dir, addr = null, log = () 
       if (a.type === 'updateLeverage') {
         const coin = await coinOf(a.asset)
         if (!coin) return ok({ status: 'err', response: 'unknown asset' })
-        host.withStore(secret, slot, null, (P) => P.paperSetLeverage(coin, a.leverage))
+        host.withStore(secret, slot, null, (P) => P.paperSetLeverage(coin, a.leverage, a.isCross !== false))
         return ok({ status: 'ok', response: { type: 'default' } })
       }
       if (a.type === 'updateIsolatedMargin') {

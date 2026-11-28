@@ -470,7 +470,7 @@ async function placeOrdersRaw({
     const { szDecimals: _sd, isOutcome: _io, isSpot: _is } = await getAssetInfo(coin)
     // The real path sets leverage in a separate call before ordering; mirror that
     // so the simulated fill uses the leverage the user actually picked.
-    if (anyOpening && !_is) paperSetLeverage(coin, leverage)
+    if (anyOpening && !_is) paperSetLeverage(coin, leverage, !isIsolated)   // cross or isolated, as picked
     // paperOrder simulates ONE order, so a ladder is simulated rung by rung and the
     // statuses are stitched back into the single response shape the callers parse.
     const statuses = []

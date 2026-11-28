@@ -204,7 +204,8 @@ export function createAgentRunner({ dir, paperHost, post, readings = () => ({}),
         }
         const sz = sizeFor(notional, 1, 1, px, asset.szDecimals)
         if (!(sz > 0)) continue
-        P.paperSetLeverage(w.coin, lev)
+        // Isolated where the market allows nothing else (some HIP-3 markets), cross everywhere else.
+        P.paperSetLeverage(w.coin, lev, !asset.isolatedOnly)
         const isBuy = w.side === 'long'
         const r = order(P, w.coin, isBuy, sz)
         if (r.error) { as.journal.push({ t, kind: 'error', coin: w.coin, why: r.error }); continue }

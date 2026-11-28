@@ -396,7 +396,7 @@ export function paperLiqPx(p, s = null) {
 
   const store = s ?? paperStore()
   const mark  = paperMark(p.coin) || p.entryPx
-  const equity = paperEquity()
+  const equity = paperCrossEquity()
   // Maintenance owed by every OTHER cross position (their prices don't move here).
   let maintOther = 0
   for (const q of store.positions) {
@@ -446,12 +446,32 @@ export function paperEquity() {
 const marginUsed = (s) => s.positions.reduce((a, p) => a + p.margin, 0)
 
 /**
+ * What backs the CROSS positions: the account less every isolated position (its margin and its
+ * unrealized PnL), which, as on HL, can neither save a cross position nor be taken by one.
+ */
+export function paperCrossEquity() {
+  let eq = paperEquity()
+  for (const p of paperStore().positions) {
+    if (!p.isIsolated) continue
+    const m = paperMark(p.coin)
+    eq -= p.margin + (m > 0 ? uPnlOf(p, m) : 0)
+  }
+  return eq
+}
+
+/**
  * Free collateral available to open new risk. Deliberately based on perp collateral,
  * NOT total equity — spot holdings are assets but can't back a perp position, so
  * counting them here would hand out buying power the account doesn't have.
  */
 export function paperWithdrawable() {
-  return Math.max(0, paperCollateral() - marginUsed(paperStore()))
+  // An ISOLATED position's unrealized PnL is its own until it closes, as on HL: a winning one
+  // does not free margin for anything else (and a losing one is bounded by its margin, which
+  // marginUsed already holds back).
+  const s = paperStore()
+  let isoU = 0
+  for (const p of s.positions) if (p.isIsolated) { const m = paperMark(p.coin); if (m > 0) isoU += uPnlOf(p, m) }
+  return Math.max(0, paperCollateral() - isoU - marginUsed(s))
 }
 
 /** Net paper money put in — the cost basis PnL is measured against. */
@@ -849,7 +869,7 @@ export function paperOrder(params, coin, meta = {}) {
   // Spot and outcome markets settle as balances; perps as margined positions.
   const doFill = (atPx, feeBps) => spotLike
     ? paperFillSpot({ coin, isBuy, sz, px: atPx })
-    : paperFill({ coin, isBuy, sz, px: atPx, leverage: lev, reduceOnly: !!o.r, feeBps })
+    : paperFill({ coin, isBuy, sz, px: atPx, leverage: lev, isIsolated: paperIsIsolated(coin), reduceOnly: !!o.r, feeBps })
 
   // Market orders cross the spread, so they fill WORSE than mark — buys pay up,
   // sells receive less. Proportional to price, so the cost scales with size.
@@ -897,10 +917,21 @@ const _pendingLev = {}
  *  account, since its two workers do not share memory. */
 export function getPaperPendingLev() { return { ..._pendingLev } }
 export function setPaperPendingLev(m) { for (const k of Object.keys(_pendingLev)) delete _pendingLev[k]; Object.assign(_pendingLev, m ?? {}) }
-export function paperSetLeverage(coin, leverage) {
+// …and cross or isolated, from the same call (HL's updateLeverage carries isCross). "add isolated
+// margin to the paper engine": every paper position opened cross, whatever was picked — and some
+// HIP-3 markets allow nothing BUT isolated. Only coins set isolated are listed; absent is cross.
+const _pendingIso = {}
+export function getPaperPendingIso() { return { ..._pendingIso } }
+export function setPaperPendingIso(m) { for (const k of Object.keys(_pendingIso)) delete _pendingIso[k]; Object.assign(_pendingIso, m ?? {}) }
+/** Is a new position in `coin` opened isolated? */
+export const paperIsIsolated = (coin) => !!_pendingIso[coin]
+export function paperSetLeverage(coin, leverage, isCross = true) {
   if (_botLock()) return { status: 'err', response: _botLock() }
-  _send('paperSetLeverage', [coin, leverage])
+  _send('paperSetLeverage', [coin, leverage, isCross])
   _pendingLev[coin] = Math.max(1, parseInt(leverage) || 1)
+  // Like HL, the mode applies to what opens next; an open position keeps the mode it has.
+  if (isCross === false) _pendingIso[coin] = true
+  else delete _pendingIso[coin]
   const p = posOf(paperStore(), coin)
   if (p) {
     // Re-levering an open position re-prices its margin requirement, like HL.
@@ -996,7 +1027,7 @@ export function paperTick() {
     // at its own limit price, so no slippage.
     const r   = o.spot
       ? paperFillSpot({ coin: o.coin, isBuy: o.isBuy, sz: o.sz, px: o.limitPx, oid: o.oid })
-      : paperFill({ coin: o.coin, isBuy: o.isBuy, sz: o.sz, px: o.limitPx, leverage: lev, reduceOnly: o.reduceOnly, oid: o.oid, feeBps: PAPER_COSTS.makerBps })
+      : paperFill({ coin: o.coin, isBuy: o.isBuy, sz: o.sz, px: o.limitPx, leverage: lev, isIsolated: posOf(s, o.coin)?.isIsolated ?? paperIsIsolated(o.coin), reduceOnly: o.reduceOnly, oid: o.oid, feeBps: PAPER_COSTS.makerBps })
     s.orders.splice(s.orders.indexOf(o), 1)
     events.push(r.ok ? `${o.coin} limit filled @ ${o.limitPx}` : `${o.coin} limit cancelled — ${r.error}`)
   }
@@ -1027,7 +1058,7 @@ export function paperTick() {
   const cross = s.positions.filter(p => !p.isIsolated && paperMark(p.coin) > 0)
   if (cross.length) {
     const maint = cross.reduce((a, p) => a + Math.abs(p.szi) * paperMark(p.coin) * paperMmf(p.coin), 0)
-    if (paperEquity() < maint) {
+    if (paperCrossEquity() < maint) {
       for (const p of cross) {
         const mark = paperMark(p.coin)
         const sz   = Math.abs(p.szi)
