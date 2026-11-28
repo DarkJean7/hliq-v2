@@ -65,6 +65,9 @@ let limited = false
 async function info(body) {
   calls.push({ at: clock, body })
   if (limited) { const e = new Error('rate limited'); e.rateLimited = true; throw e }
+  // One HIP-3 dex with one market, as Hyperliquid names it: "xyz:NVDA".
+  if (body.type === 'perpDexs') return [null, { name: 'xyz' }]
+  if (body.type === 'metaAndAssetCtxs' && body.dex === 'xyz') return [{ universe: [{ name: 'xyz:NVDA' }] }, [{ funding: '0.00003' }]]
   if (body.type === 'metaAndAssetCtxs') return [{ universe: [{ name: 'BTC' }, { name: 'ETH' }] }, [{ funding: '0.00001' }, { funding: '0.00002' }]]
   if (body.type === 'candleSnapshot') {
     const src = { '4h': c4, '1d': c1, '1w': cw }[body.req.interval]
@@ -76,24 +79,30 @@ async function info(body) {
 const log = emptyLog()
 const L = createOracleLogger({ dir, info, budgetPerMin: 100, now: () => clock, log: { warn() {} },
   addEntries: (list) => { for (const e of list) addEntry(log, e, e.px, e.t) } })
-const spentIn = (from, to) => calls.filter(c => c.at >= from && c.at < to).reduce((s, c) => s + ({ metaAndAssetCtxs: 20, l2Book: 2 }[c.body.type] ?? (20 + Math.ceil(10 / 60))), 0)
-// A cold start: two markets never read. Ticks are 15 seconds apart, as serve-prod.js runs them.
-for (let i = 0; i < 40 && Object.keys(L._state()?.done ?? {}).length < 2; i++) { await L.tick(); clock += 15e3 }
+const spentIn = (from, to) => calls.filter(c => c.at >= from && c.at < to).reduce((s, c) => s + ({ metaAndAssetCtxs: 20, perpDexs: 20, l2Book: 2 }[c.body.type] ?? (20 + Math.ceil(10 / 60))), 0)
+// A cold start: three markets never read. Ticks are 10 seconds apart, as serve-prod.js runs them.
+for (let i = 0; i < 60 && Object.keys(L._state()?.done ?? {}).length < 3; i++) { await L.tick(); clock += 10e3 }
 L.flush()
-t('a cold start reads both markets, inside its own ceiling', Object.keys(L._state().done).length === 2)
+t('a cold start reads every market, the HIP-3 one too, inside its own ceiling', Object.keys(L._state().done).length === 3)
+// "make the price history include hip-3 markets" — and after the main-dex ones, which the
+// Oracle's record is built on: adding ~180 HIP-3 markets must not slow them.
+const readOrder = [...new Set(calls.filter(c => c.body.type === 'candleSnapshot').map(c => c.body.req.coin))]
+t('main-dex perps are read before HIP-3 ones', JSON.stringify(readOrder) === JSON.stringify(['BTC', 'ETH', 'xyz:NVDA']), readOrder)
+const nv = JSON.parse(fs.readFileSync(join(dir, 'xyz_NVDA.json'), 'utf8'))
+t('a HIP-3 market keeps its daily history on disk under its own name', nv.coin === 'xyz:NVDA' && nv.candles['1d']?.length > 0)
 let worst = 0
-for (const c of calls) worst = Math.max(worst, calls.filter(x => x.at > c.at - 60e3 && x.at <= c.at).reduce((s, x) => s + (x.body.type === 'l2Book' ? 2 : x.body.type === 'metaAndAssetCtxs' ? 20 : 20 + Math.ceil(({ '4h': 2190, '1d': 1000, '1w': 400 }[x.body.req.interval]) / 60)), 0))
+for (const c of calls) worst = Math.max(worst, calls.filter(x => x.at > c.at - 60e3 && x.at <= c.at).reduce((s, x) => s + (x.body.type === 'l2Book' ? 2 : (x.body.type === 'metaAndAssetCtxs' || x.body.type === 'perpDexs') ? 20 : 20 + Math.ceil(({ '4h': 2190, '1d': 1000, '1w': 400 }[x.body.req.interval]) / 60)), 0))
 t('never more than 100 weight in any minute', worst <= 100, worst)
-t('every horizon logged for each market, at the book\'s mid', OL_HOURS.every(h => recordOf(log, 'BTC', h).pending === 1 && recordOf(log, 'ETH', h).pending === 1) && log.entries.every(e => Math.abs(e.px - px) < 1e-9))
+t('every horizon logged for each market, at the book\'s mid', OL_HOURS.every(h => ['BTC', 'ETH', 'xyz:NVDA'].every(c => recordOf(log, c, h).pending === 1)) && log.entries.every(e => Math.abs(e.px - px) < 1e-9))
 t('kept on disk per market, for the next worker', fs.existsSync(join(dir, 'BTC.json')) && fs.existsSync(join(dir, 'state.json')))
 const before = calls.length
-for (let i = 0; i < 8; i++) { await L.tick(); clock += 15e3 }
-t('nothing more this hour', calls.length === before && log.entries.length === OL_HOURS.length * 2)
+for (let i = 0; i < 8; i++) { await L.tick(); clock += 10e3 }
+t('nothing more this hour', calls.length === before && log.entries.length === OL_HOURS.length * 3)
 
 // The next hour, same 4h candle: only the books are read, and the 1h call is logged again.
 clock = Math.floor(clock / H) * H + H + 60e3
 const c0 = calls.length
-for (let i = 0; i < 6; i++) { await L.tick(); clock += 15e3 }
+for (let i = 0; i < 9; i++) { await L.tick(); clock += 10e3 }
 L.flush()
 const nextCalls = calls.slice(c0)
 t('the next hour reads the books only, not the candles again', nextCalls.length > 0 && nextCalls.every(c => c.body.type === 'l2Book' || c.body.type === 'metaAndAssetCtxs'), nextCalls.map(c => c.body.type))
@@ -119,7 +128,7 @@ t('and it resumes ten minutes later', calls.length > c2n + 1)
 
 console.log('-- the server --')
 const srv = fs.readFileSync('serve-prod.js', 'utf8')
-t('serve-prod runs it every 15 seconds', srv.includes("createOracleLogger({") && srv.includes('setInterval(() => { oracleLogger.tick() }, 15_000)'))
+t('serve-prod runs it every 10 seconds (~360 reads an hour: main-dex and HIP-3)', srv.includes("createOracleLogger({") && srv.includes('setInterval(() => { oracleLogger.tick() }, 10_000)'))
 t('its writes go through the log\'s lock', srv.includes('olLocked(log => { let n = 0; for (const e of list) if (addEntry(log, e, e.px, e.t)) n++; return n > 0 })'))
 t('a duplicate from a browser is answered without the lock', srv.includes('if (hasEntry(olLoad(), sub, Date.now())) return res.writeHead(204).end()'))
 fs.rmSync(dir, { recursive: true, force: true })

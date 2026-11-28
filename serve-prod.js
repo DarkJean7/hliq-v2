@@ -261,7 +261,8 @@ async function olGradeNow() {
 }
 setInterval(() => { olGradeNow() }, 5 * 60_000).unref?.()
 // "log every coin automatically even if nobody opens it" (src/oraclelogger.js): one worker, by
-// lease, reads one main-dex perp every 15 seconds and logs its calls; ~190 perps fit in an hour.
+// lease, reads one perp every 10 seconds and logs its calls: ~190 main-dex perps first, then the
+// ~180 HIP-3 ones, ~360 in an hour.
 // Its own ceiling of 100 weight a minute keeps it well inside what the bots on this IP need.
 const oracleLogger = createOracleLogger({
   dir: join(__dirname, 'data', 'oracle'),
@@ -272,7 +273,7 @@ const oracleLogger = createOracleLogger({
     throw new Error('outlook log busy')
   },
 })
-setInterval(() => { oracleLogger.tick() }, 15_000).unref?.()
+setInterval(() => { oracleLogger.tick() }, 10_000).unref?.()
 
 function cgRefresh() {
   if (cgInflight) return cgInflight

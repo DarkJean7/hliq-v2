@@ -4,9 +4,9 @@
  * Until this, a market entered the live record only when somebody had its card on screen, so the
  * record was a record of what people happened to look at. Now serve-prod.js runs this over every
  * main-dex perp: each hour it reads the market the way the tab does (oraclescore.js) and logs one
- * call per horizon slot (outlooklog.js OL_CADENCE) at the book's mid. Browsers still log what they
- * show — HIP-3 and spot markets are only logged that way — and a call already logged for a slot is
- * not logged twice, whoever was first.
+ * call per horizon slot (outlooklog.js OL_CADENCE) at the book's mid. HIP-3 perps ("xyz:NVDA") are read
+ * too, after the main-dex ones each hour; spot markets are still only logged by browsers, which log
+ * what they show, and a call already logged for a slot is not logged twice, whoever was first.
  *
  * Its budget is the bots'. This box trades from the same IP, so the logger keeps to its own
  * ceiling (budgetPerMin, 100 weight a minute ≈ 8% of the IP's refill) and works one market per
@@ -127,7 +127,29 @@ export function createOracleLogger({ dir, info, addEntries, budgetPerMin = 100, 
       const ms = marketsOf(r.res)
       if (ms.length) { st.coins = ms; st.ctxAt = now() }
     }
-    const coin = nextCoin(st.coins.map(m => m.coin), st.done, now())
+    // HIP-3 markets too ("make the price history include hip-3 markets", so Rekt-01 can read
+    // xyz:NVDA as it reads BTC). The list of dexes once a day; each dex's markets once an hour,
+    // ONE dex per tick, so a refresh is never a burst of requests. A tick spent on that reads no
+    // market — there are ten dexes and some 360 ticks an hour.
+    st.hip3 ??= {}
+    if (!st.dexAt || now() - st.dexAt > DAY) {
+      const r = await ask({ type: 'perpDexs' }, weightOf('perpDexs'))
+      if (r.res) { st.dexes = (Array.isArray(r.res) ? r.res : []).filter(d => d?.name).map(d => d.name); st.dexAt = now() }
+      return
+    }
+    const staleDex = (st.dexes ?? []).find(d => now() - (st.hip3[d]?.at ?? 0) > 55 * 60e3)
+    if (staleDex) {
+      const r = await ask({ type: 'metaAndAssetCtxs', dex: staleDex }, weightOf('metaAndAssetCtxs'))
+      if (r.res) st.hip3[staleDex] = { coins: marketsOf(r.res), at: now() }
+      // A dex that answered with an error is left for an hour rather than asked every tick.
+      else if (r.err && !r.limited) st.hip3[staleDex] = { coins: st.hip3[staleDex]?.coins ?? [], at: now() }
+      return
+    }
+    for (const d of Object.keys(st.hip3)) if (!(st.dexes ?? []).includes(d)) delete st.hip3[d]
+    const hip3 = Object.values(st.hip3).flatMap(x => x.coins ?? [])
+    // The main-dex perps first, every hour: the Oracle's record is built on them, and adding ~180
+    // HIP-3 markets must not slow them. HIP-3 markets fill whatever is left of the hour.
+    const coin = nextCoin(st.coins.map(m => m.coin), st.done, now()) ?? nextCoin(hip3.map(m => m.coin), st.done, now())
     if (!coin) return flush(true)
     const f = fileOf(dir, coin)
     const m = readJson(f) ?? { coin, candles: {}, at: {} }
@@ -157,7 +179,7 @@ export function createOracleLogger({ dir, info, addEntries, budgetPerMin = 100, 
     if (!(px > 0)) { writeJson(f, m); return }
     const candles = { '4h': patchLast(m.candles['4h'], px), '1d': patchLast(m.candles['1d'], px), '1w': m.candles['1w'] ?? [] }
     const ratio = bookRatio(books)?.ratio ?? null
-    const fundingPctHr = st.coins.find(x => x.coin === coin)?.fundingPctHr ?? null
+    const fundingPctHr = [...st.coins, ...hip3].find(x => x.coin === coin)?.fundingPctHr ?? null
     const t = now()
     const rd = readingsFor({ candles, price: px, ratio, fundingPctHr, hours: OL_HOURS, now: t })
     for (const h of OL_HOURS) if (rd[h]) pending.push({ coin, hours: h, score: rd[h].score, sigma: rd[h].sigma, px, t })

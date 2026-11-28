@@ -34,6 +34,7 @@ import { agentName } from './paperboard.js'
 export const CONTROLS = { start: 'running', pause: 'paused', stop: 'stopped', restart: 'running', clear: null }
 
 const HOUR = 3600e3, DAY = 24 * HOUR
+const MIN_NOTIONAL = 10                 // Hyperliquid refuses an order worth less than $10
 export const SUMMARY_MS = 5 * 60e3
 export const LEASE_MS = 3 * 60e3
 export const COOL_MS = DAY
@@ -188,7 +189,20 @@ export function createAgentRunner({ dir, paperHost, post, readings = () => ({}),
         const lev = Math.min(w.lev ?? a.lev, asset.maxLeverage ?? a.lev)
         // 2% left over for the fee and the slippage: at 1× the whole equity is not enough margin.
         // An agent may size it itself (Rekt-01 sizes by the most its stop may lose).
-        const sz = w.notional != null ? sizeFor(w.notional, 1, 1, px, asset.szDecimals) : sizeFor(equity * 0.98, lev, a.max, px, asset.szDecimals)
+        const target = w.notional != null ? w.notional : equity * 0.98 * lev / a.max
+        // …but never more than the margin still FREE can carry. An equal share of equity is not
+        // what is left once other positions (and their losses) have taken theirs: the Oracle bot
+        // asked for $326 of margin with $294–$309 free, and was refused every hour for a day.
+        // 3% kept back for the fee and the fill landing past the mark.
+        const free = Math.max(0, Number(P.paperPerpState()?.withdrawable) || 0)
+        const notional = Math.min(target, free * 0.97 * lev)
+        if (notional < MIN_NOTIONAL) {
+          // Too little left to open anything worth having. Said once a day per market, not hourly.
+          const said = as.journal.findLast?.(j => j.coin === w.coin && j.kind === 'skip')
+          if (!said || t - said.t > DAY) as.journal.push({ t, kind: 'skip', coin: w.coin, why: `not enough free margin ($${free.toFixed(2)})` })
+          continue
+        }
+        const sz = sizeFor(notional, 1, 1, px, asset.szDecimals)
         if (!(sz > 0)) continue
         P.paperSetLeverage(w.coin, lev)
         const isBuy = w.side === 'long'
@@ -336,7 +350,13 @@ export function createAgentRunner({ dir, paperHost, post, readings = () => ({}),
         daily: needDaily ? daily() : {},
       }
       const heldCoins = agents.flatMap(a => agentState(st, a.id).held.map(h => h.coin))
-      const mk = await marketWith(heldCoins)
+      // Every bot may pick a HIP-3 market ("make sure all bots accept hip3"), and one is priced by
+      // its own dex's allMids, which marketFor reads only for dexes it is handed a coin of. One
+      // coin per dex in the history or the Oracle's calls prices that whole dex (2 weight each),
+      // so whatever a bot picks can be opened, not just scored.
+      const hip3 = [...new Map([...Object.keys(ctxBase.daily ?? {}), ...Object.keys(ctxBase.readings ?? {})]
+        .filter(c => c.includes(':')).map(c => [c.split(':')[0], c])).values()]
+      const mk = await marketWith([...heldCoins, ...hip3])
       ctxBase.funding = mk.funding ?? {}
       ctxBase.marks = mk.marks ?? {}
       for (const a of due) {

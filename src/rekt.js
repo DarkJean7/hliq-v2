@@ -57,7 +57,11 @@ export function cleanConfig(c = {}) {
   const D = DEFAULT_CONFIG
   const mode = ['all', 'allow', 'block'].includes(c?.markets?.mode) ? c.markets.mode : D.markets.mode
   const list = [...new Set((Array.isArray(c?.markets?.list) ? c.markets.list : String(c?.markets?.list ?? '').split(/[\s,]+/))
-    .map(s => String(s).trim().toUpperCase().replace(/^K/, 'k')).filter(s => /^[A-Za-z0-9]{1,15}$/.test(s)))].slice(0, 60)
+    .map(s => String(s).trim()).map(s => s.includes(':')
+      // A HIP-3 market named with its dex ("xyz:NVDA"): the dex is lower case on Hyperliquid.
+      ? s.split(':')[0].toLowerCase() + ':' + s.split(':')[1].toUpperCase()
+      : s.toUpperCase().replace(/^K/, 'k'))
+    .filter(s => /^([a-z0-9]{1,8}:)?[A-Za-z0-9]{1,15}$/.test(s)))].slice(0, 60)
   return {
     maxLev: Math.round(num(c.maxLev, 1, 10, D.maxLev)),
     maxPositions: Math.round(num(c.maxPositions, 1, 8, D.maxPositions)),
@@ -73,7 +77,28 @@ export function cleanConfig(c = {}) {
   }
 }
 
-export const allowed = (coin, cfg) => cfg.markets.mode === 'all' || (cfg.markets.mode === 'allow' ? cfg.markets.list.includes(coin) : !cfg.markets.list.includes(coin))
+// A bare name in the list ("NVDA") also covers that market on a HIP-3 dex ("xyz:NVDA"): a person
+// types the ticker, not the exchange it happens to list on.
+const named = (coin, list) => list.includes(coin) || (coin.includes(':') && list.includes(coin.split(':')[1]))
+export const allowed = (coin, cfg) => cfg.markets.mode === 'all' || (cfg.markets.mode === 'allow' ? named(coin, cfg.markets.list) : !named(coin, cfg.markets.list))
+
+/**
+ * The market a name in the list trades as. The main-dex perp when there is one; otherwise the
+ * HIP-3 market of that name ("NVDA" → "xyz:NVDA" — stocks only list there), the most traded one
+ * when several dexes have it. A name given with its dex is taken as it is. Unknown stays the name:
+ * it has no history, so it scores nothing, which is what an unknown market should do.
+ */
+export function resolveMarket(name, daily) {
+  if (!name || daily?.[name] || name.includes(':')) return name
+  let best = null, bestNtl = -1
+  for (const [k, c] of Object.entries(daily ?? {})) {
+    if (!k.includes(':') || k.split(':')[1] !== name) continue
+    const last = (c ?? []).slice(-30)
+    const ntl = last.reduce((s, x) => s + (x.v || 0) * (x.c || 0), 0)
+    if (ntl > bestNtl) { best = k; bestNtl = ntl }
+  }
+  return best ?? name
+}
 
 export function initLearn(now = Date.now()) {
   return {
@@ -123,7 +148,9 @@ export function normalize(w) {
 
 /** The watch list: the most traded markets the settings allow, and every allow-listed one. */
 export function universeOf(ctx, cfg) {
-  const base = cfg.markets.mode === 'allow' ? cfg.markets.list : liquidUniverse(ctx.daily, 30)
+  const base = cfg.markets.mode === 'allow'
+    ? [...new Set(cfg.markets.list.map(n => resolveMarket(n, ctx.daily)))]
+    : liquidUniverse(ctx.daily, 30)
   return base.filter(c => allowed(c, cfg))
 }
 

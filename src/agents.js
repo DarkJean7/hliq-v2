@@ -38,6 +38,8 @@ export function retOver(daily, days) {
 export function liquidUniverse(daily, n = 25) {
   const rows = []
   for (const [coin, c] of Object.entries(daily ?? {})) {
+    // HIP-3 markets ("xyz:NVDA") compete on the same terms as main-dex perps: "make sure all bots
+    // accept hip3". The runner prices their dexes (agentrunner.js) so a pick can be opened.
     if (!c || c.length < 60) continue
     const last = c.slice(-30)
     const ntl = last.reduce((s, k) => s + (k.v || 0) * (k.c || 0), 0) / last.length
