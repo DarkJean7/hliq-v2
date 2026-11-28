@@ -120,7 +120,21 @@ for (const [label, opts] of [['phone', { ...devices['iPhone 14 Pro'] }], ['deskt
   t(`${label}: HODL BTC is marked as the benchmark`, await p.evaluate(() => /benchmark/.test(document.querySelector('.ag-card[data-ag="hodl"] .ag-name')?.textContent ?? '')), true)
   t(`${label}: every other agent says how far it is from HODL`, await p.evaluate(() => document.querySelector('.ag-card[data-ag="momentum"] .ag-stats')?.textContent.includes('+4.20%')), true)
   t(`${label}: a dot keeps the agent's colour, whatever its rank`, await p.evaluate((c) => getComputedStyle(document.querySelector('.ag-card[data-ag="momentum"] .ag-name i')).backgroundColor, AGENTS.find(a => a.id === 'momentum').color), 'rgb(167, 139, 250)')
-  t(`${label}: the chart has a line per agent and a legend`, await p.evaluate(() => [document.querySelectorAll('#agentArena .ag-chart svg path').length, document.querySelectorAll('#agentArena .ag-leg').length]), [6, 6])
+  t(`${label}: the chart has a line per agent and a legend`, await p.evaluate(() => [document.querySelectorAll('#agentArena .ag-chart svg path.ag-line').length, document.querySelectorAll('#agentArena .ag-leg').length]), [6, 6])
+
+  // "let me press a standing bot from the combined chart, and make it that the pressed one
+  // becomes highlighted": pressing Momentum in the legend lifts its line and fades the rest;
+  // pressing it again lets go. It survives the repaint a press causes.
+  await p.click('#agentArena .ag-leg[data-ag-focus="momentum"]')
+  const lit = await p.evaluate(() => {
+    const ch = document.querySelector('#agentArena .ag-chart')
+    const on = [...ch.querySelectorAll('path.ag-line.on')]
+    return { focus: ch.classList.contains('has-focus'), lines: on.length, top: ch.querySelectorAll('path.ag-line')[5]?.classList.contains('on'),
+      faded: getComputedStyle(ch.querySelector('path.ag-line:not(.on)')).opacity < 0.5, leg: ch.querySelector('.ag-leg.on')?.dataset.agFocus }
+  })
+  t(`${label}: pressing a bot in the legend highlights its line, on top, and fades the others`, lit, { focus: true, lines: 1, top: true, faded: true, leg: 'momentum' })
+  await p.click('#agentArena .ag-leg[data-ag-focus="momentum"]')
+  t(`${label}: pressing it again lets go`, await p.evaluate(() => document.querySelector('#agentArena .ag-chart').classList.contains('has-focus')), false)
 
   // Hover the middle of the chart: the readout lists all five, best first.
   const box = await p.locator('#agentArena .ag-chart svg').boundingBox()

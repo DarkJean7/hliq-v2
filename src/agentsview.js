@@ -28,6 +28,7 @@ function ago(ms, T) {
 }
 
 let data = null, err = null, timer = null, open = new Set(), T = (en) => en
+let focus = null                     // the bot picked on the chart: its line on top, the rest faded
 let rkDraft = null, rkStatus = ''   // Rekt-01's settings being edited, and what the last save said
 let rkCtl = '', rkBusy = false       // what its last control said, and one at a time
 
@@ -50,11 +51,18 @@ function chartHtml(agents, width = 640) {
   for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) ticks.push(+v.toFixed(6))
   const grid = ticks.map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" class="${v === 0 ? 'ag-zero' : 'ag-grid'}"/><text x="${L - 6}" y="${(y(v) + 3.5).toFixed(1)}" class="ag-ax" text-anchor="end">${v > 0 ? '+' : ''}${+v.toFixed(2)}%</text>`).join('')
   const xl = `<text x="${L}" y="${H - 6}" class="ag-ax">${esc(dday(t0))}</text><text x="${W - R}" y="${H - 6}" class="ag-ax" text-anchor="end">${esc(dday(t1))}</text>`
-  // HODL first so the agents draw over it.
-  const order = [...series].sort((p, q) => (q.a.baseline ? 1 : 0) - (p.a.baseline ? 1 : 0))
-  const lines = order.map(({ a, c }) => `<path d="${c.map(([t, v], i) => `${i ? 'L' : 'M'}${x(t).toFixed(1)},${y(v).toFixed(1)}`).join('')}" fill="none" stroke="${a.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"${a.baseline ? ' stroke-dasharray="5 4"' : ''}/>`).join('')
-  const legend = series.map(({ a }) => `<span class="ag-leg"><i style="background:${a.color}"></i>${esc(a.name)}</span>`).join('')
-  return `<div class="ag-chart" data-t0="${t0}" data-t1="${t1}" data-l="${L}" data-r="${R}" data-w="${W}">
+  // HODL first so the bots draw over it, and the one picked last of all, on top.
+  // "let me press a standing bot from the combined chart, and make it that the pressed one becomes
+  // highlighted so its easier to see its performance": a legend entry or a line picks it; the
+  // rest fade back. Pressing it again lets go.
+  const on = focus && series.some(s => s.a.id === focus) ? focus : null
+  const order = [...series].sort((p, q) => (q.a.baseline ? 1 : 0) - (p.a.baseline ? 1 : 0) || (p.a.id === on) - (q.a.id === on))
+  const d = (c) => c.map(([t, v], i) => `${i ? 'L' : 'M'}${x(t).toFixed(1)},${y(v).toFixed(1)}`).join('')
+  const lines = order.map(({ a, c }) => `<path class="ag-line${a.id === on ? ' on' : ''}" d="${d(c)}" fill="none" stroke="${a.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"${a.baseline ? ' stroke-dasharray="5 4"' : ''}/>`
+    // A wide, invisible twin to press: a 2px line is too thin to hit with a finger.
+    + `<path class="ag-hit" data-ag-focus="${esc(a.id)}" d="${d(c)}" fill="none" stroke="transparent" stroke-width="14"/>`).join('')
+  const legend = series.map(({ a }) => `<button type="button" class="ag-leg${a.id === on ? ' on' : ''}" data-ag-focus="${esc(a.id)}" aria-pressed="${a.id === on}"><i style="background:${a.color}"></i>${esc(a.name)}</button>`).join('')
+  return `<div class="ag-chart${on ? ' has-focus' : ''}" data-t0="${t0}" data-t1="${t1}" data-l="${L}" data-r="${R}" data-w="${W}">
     <div class="ag-legend">${legend}</div>
     <svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(T('Return since start, per bot', 'Rentabilidad desde el inicio, por bot'))}">${grid}${xl}${lines}<line class="ag-cross" x1="0" x2="0" y1="${Tp}" y2="${H - B}" style="display:none"/></svg>
     <div class="ag-tip" style="display:none"></div>
@@ -208,7 +216,7 @@ function onMove(e) {
   const rows = data.agents.map(a => ({ a, v: valueAt(pctCurve(a), t) })).filter(r => r.v != null).sort((p, q) => q.v - p.v)
   if (!rows.length) return
   cross.setAttribute('x1', sx); cross.setAttribute('x2', sx); cross.style.display = ''
-  tip.innerHTML = `<div class="ag-tip-t">${esc(dt(t))}</div>` + rows.map(r => `<div><i style="background:${r.a.color}"></i>${esc(r.a.name)}<b>${sgnPct(r.v)}</b></div>`).join('')
+  tip.innerHTML = `<div class="ag-tip-t">${esc(dt(t))}</div>` + rows.map(r => `<div${r.a.id === focus ? ' class="on"' : ''}><i style="background:${r.a.color}"></i>${esc(r.a.name)}<b>${sgnPct(r.v)}</b></div>`).join('')
   tip.style.display = 'block'
   const px = e.clientX - ch.getBoundingClientRect().left
   tip.style.left = Math.max(0, Math.min(ch.clientWidth - tip.offsetWidth, px + (px > ch.clientWidth / 2 ? -tip.offsetWidth - 12 : 12))) + 'px'
@@ -253,6 +261,8 @@ function wire(ov) {
     ov.addEventListener('click', (e) => {
       const b = e.target.closest('[data-ag-open]')
       if (b) { const id = b.dataset.agOpen; open.has(id) ? open.delete(id) : open.add(id); paint() }
+      const f = e.target.closest('[data-ag-focus]')
+      if (f) { const id = f.dataset.agFocus; focus = focus === id ? null : id; paint() }
       if (e.target.closest('[data-rk-save]')) saveRekt(e.target.closest('[data-rk-form]'))
       const c = e.target.closest('[data-rk-ctl]')
       if (c) controlRekt(c.dataset.rkCtl)
