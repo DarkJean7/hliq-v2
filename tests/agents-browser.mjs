@@ -53,7 +53,7 @@ const SUMMARY = {
         stops: STOPS.map(v => ({ v, n: v === 8 ? 2 : v === 5 ? 1 : 0, avg: v === 8 ? 1.2 : v === 5 ? -0.8 : null })), holds: HORIZONS.days.holds.map(v => ({ v, n: v === 96 ? 3 : 0, avg: v === 96 ? 0.5 : null })),
         pausedBy: null, peak: 1031 } } : {}),
       journal: a.id === 'momentum' ? [
-        { t: NOW - 2 * H, kind: 'open', coin: 'SOL', side: 'long', px: 150, why: '30d +24.0%: among the strongest' },
+        { t: NOW - 2 * H, kind: 'open', coin: 'SOL', side: 'long', px: 150, sz: 2, why: '30d +24.0%: among the strongest' },
         { t: NOW - 3 * H, kind: 'stop', coin: 'ETH', side: 'long', px: 2800, pnl: -42.5, why: 'stop hit' },
       ] : [],
     }
@@ -152,6 +152,14 @@ for (const [label, opts] of [['phone', { ...devices['iPhone 14 Pro'] }], ['deskt
       drag: [...c.querySelectorAll('.ag-tbl-wrap')].every(w => w.hasAttribute('data-dragscroll')) }
   })
   t(`${label}: a card opens to its rules, positions (with stops) and journal`, body, { rules: true, pos: 2, stop: true, jr: 2, stopped: true, loss: '−$42.50', why: true, drag: true })
+  // "add amount of tokens opened/closed and its $ value": Size and Value columns; the SOL open is 2 at $150.
+  t(`${label}: the journal shows each trade's size in tokens and its dollar value`, await p.evaluate(() => {
+    const tb = document.querySelector('.ag-card[data-ag="momentum"] .ag-journal')
+    const head = [...tb.querySelectorAll('thead th')].map(th => th.textContent.trim())
+    const sol = [...tb.querySelectorAll('tbody tr')].find(r => /SOL/.test(r.textContent))
+    const cells = [...sol.querySelectorAll('td')].map(td => td.textContent.trim())
+    return { head: head.includes('Size') && head.includes('Value'), size: cells[head.indexOf('Size')], value: cells[head.indexOf('Value')] }
+  }), { head: true, size: '2', value: '$300.00' })
   // "we missing important data like liq price, size in tokens, etc" — inside the opened card ("unexpand the positions": closed cards list none).
   t(`${label}: a closed card lists no positions`, await p.evaluate(() => document.querySelectorAll('.ag-card:not(.open) .ag-pos').length), 0)
   const kvOf = (coin) => p.evaluate((coin) => { const e = [...document.querySelectorAll('.ag-card[data-ag="momentum"] .ag-pos')].find(x => x.querySelector('.ag-pos-h b').textContent === coin)
@@ -206,10 +214,16 @@ for (const [label, opts] of [['phone', { ...devices['iPhone 14 Pro'] }], ['deskt
   // The controls: "restart, pause, stop, start … clear its track". Each carries the PIN; clear asks first.
   const ctl = []
   await ctx.route('**/agents-control', async (r) => { const b = JSON.parse(r.request().postData() || '{}'); ctl.push([r.request().headers()['x-lb-pin'], b.action]); await r.fulfill({ status: 200, contentType: 'application/json', json: { ok: true, config: { ...DEFAULT_CONFIG, status: { pause: 'paused', stop: 'stopped' }[b.action] ?? 'running' } } }) })
-  t(`${label}: running shows Pause, Stop, Restart, Clear — not Start`, await p.evaluate(() => [...document.querySelectorAll('[data-rk-ctl]')].map(b => b.dataset.rkCtl)), ['pause', 'stop', 'restart', 'clear'])
+  t(`${label}: running shows Pause, Stop, Restart, Clear trades, Clear track — not Start`, await p.evaluate(() => [...document.querySelectorAll('[data-rk-ctl]')].map(b => b.dataset.rkCtl)), ['pause', 'stop', 'restart', 'reset', 'clear'])
   await p.click('[data-rk-ctl="pause"]')
   await waitFor(p, 'the pause', () => !!document.querySelector('[data-rk-ctl="start"]'), null, 8000)
   t(`${label}: Pause sends the PIN; the board shows it paused, with Start`, [ctl.at(-1), await p.evaluate(() => [document.querySelector('.rk-st').textContent, /Paused:/.test(document.querySelector('.rk-paused')?.textContent ?? '')])], [['test-pin', 'pause'], ['Paused', true]])
+  // "just clean my tx but not what it has learned": Clear trades asks first, and says it keeps that.
+  let resetMsg = ''
+  p.once('dialog', d => { resetMsg = d.message(); d.dismiss() })
+  await p.click('[data-rk-ctl="reset"]')
+  await p.waitForTimeout(300)
+  t(`${label}: Clear trades asks first and says what it learned is kept; Cancel sends nothing`, [ctl.length, /learned is kept/.test(resetMsg)], [1, true])
   p.once('dialog', d => d.dismiss())
   await p.click('[data-rk-ctl="clear"]')
   await p.waitForTimeout(300)

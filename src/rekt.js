@@ -46,8 +46,10 @@ export const FLOOR = 0.05          // no signal's share falls below 5%: it can a
 export const STATUSES = ['running', 'paused', 'stopped']
 export const DEFAULT_CONFIG = {
   maxLev: 3, maxPositions: 4, maxLossPct: 2, pauseDDPct: 25,
-  markets: { mode: 'all', list: [] }, style: 'balanced', horizon: 'days', arena: true, status: 'running',
+  markets: { mode: 'all', list: [] }, style: 'balanced', horizon: 'days', sides: 'both', arena: true, status: 'running',
 }
+/** Which way it may trade: "an option of trading both sides, or just one side". */
+export const SIDES = ['both', 'long', 'short']
 
 const num = (x, lo, hi, d) => { const n = Number(x); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d }
 const clamp1 = (x) => Math.max(-1, Math.min(1, x))
@@ -70,6 +72,7 @@ export function cleanConfig(c = {}) {
     markets: { mode, list },
     style: c.style in STYLES ? c.style : D.style,
     horizon: c.horizon in HORIZONS ? c.horizon : D.horizon,
+    sides: SIDES.includes(c.sides) ? c.sides : D.sides,
     arena: c.arena == null ? D.arena : !!c.arena,
     // running | paused (keeps what it holds, opens nothing) | stopped (holds nothing, learns nothing).
     // Set by the controls (POST /agents-control), not the settings form; an old file's paused:true reads as paused.
@@ -255,6 +258,7 @@ export const rektAgent = {
       const sc = score(h.coin)
       const age = (ctx.now - (o?.t ?? h.openedAt ?? ctx.now)) / HOUR
       if (!allowed(h.coin, cfg)) continue                                  // closed: not allowed any more
+      if (cfg.sides !== 'both' && h.side !== cfg.sides) continue          // closed: that side is not allowed any more
       if (o?.hold && age >= o.hold) continue                               // closed: held as long as it chose to
       if (sc != null && (h.side === 'long' ? sc : -sc) < -enter / 2) continue  // closed: the blend turned against it
       keep.push({ coin: h.coin, side: h.side, why: `score ${sc == null ? '—' : (sc >= 0 ? '+' : '') + sc.toFixed(2)}, ${Math.floor(age)}h of ${o?.hold ?? '?'}h` })
@@ -262,6 +266,8 @@ export const rektAgent = {
     if (cfg.status === 'paused' || L.pausedBy) return keep
     const cands = universeOf(ctx, cfg).map(coin => ({ coin, sc: score(coin), sig: signalsOf(coin, ctx) }))
       .filter(x => x.sc != null && Math.abs(x.sc) >= enter && !keep.some(k => k.coin === x.coin) && (ctx.cool?.[x.coin] ?? 0) <= ctx.now)
+      // Long-only takes the positive scores, short-only the negative; the learning still scores both.
+      .filter(x => cfg.sides === 'both' || (cfg.sides === 'long' ? x.sc > 0 : x.sc < 0))
       .sort((a, b) => Math.abs(b.sc) - Math.abs(a.sc))
     const out = [...keep]
     for (const c of cands) {

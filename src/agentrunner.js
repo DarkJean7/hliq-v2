@@ -31,7 +31,7 @@ import { posHealthPct } from './posgroup.js'
 import { agentName } from './paperboard.js'
 
 /** Rekt-01's controls (POST /agents-control, dev mode): what each sets its status to. */
-export const CONTROLS = { start: 'running', pause: 'paused', stop: 'stopped', restart: 'running', clear: null }
+export const CONTROLS = { start: 'running', pause: 'paused', stop: 'stopped', restart: 'running', reset: null, clear: null }
 
 const HOUR = 3600e3, DAY = 24 * HOUR
 const MIN_NOTIONAL = 10                 // Hyperliquid refuses an order worth less than $10
@@ -138,7 +138,7 @@ export function createAgentRunner({ dir, paperHost, post, readings = () => ({}),
       // Gone while nothing here closed it: the stop (or liquidation) on the server tick.
       const f = P.paperFills().filter(x => x.coin === h.coin && x.time >= (h.openedAt ?? 0) && Number(x.closedPnl))
       const pnl = f.length ? Number(f[0].closedPnl) - Number(f[0].fee || 0) : null
-      as.journal.push({ t, kind: 'stop', coin: h.coin, side: h.side, px: f.length ? Number(f[0].px) : null, pnl, why: 'stop hit' })
+      as.journal.push({ t, kind: 'stop', coin: h.coin, side: h.side, px: f.length ? Number(f[0].px) : null, sz: f.length ? Math.abs(Number(f[0].sz)) : null, pnl, why: 'stop hit' })
       if (as.learn) a.onClose?.(as.learn, h.coin, pnl)
       as.cool[h.coin] = t + COOL_MS
     }
@@ -173,7 +173,7 @@ export function createAgentRunner({ dir, paperHost, post, readings = () => ({}),
         if (r.error) { as.journal.push({ t, kind: 'error', coin: h.coin, why: r.error }); continue }
         const f = P.paperFills().slice(0, P.paperFills().length - before)
         const pnl = f.reduce((s, x) => s + Number(x.closedPnl || 0) - Number(x.fee || 0), 0)
-        as.journal.push({ t, kind: 'close', coin: h.coin, side: h.side, px: r.px, pnl, why: wanted.find(w => w.coin === h.coin)?.why ?? 'no longer qualifies' })
+        as.journal.push({ t, kind: 'close', coin: h.coin, side: h.side, px: r.px, sz: Math.abs(p.szi), pnl, why: wanted.find(w => w.coin === h.coin)?.why ?? 'no longer qualifies' })
         if (as.learn) a.onClose?.(as.learn, h.coin, pnl)
         as.cool[h.coin] = t + COOL_MS
       }
@@ -234,7 +234,7 @@ export function createAgentRunner({ dir, paperHost, post, readings = () => ({}),
         const r = order(P, p.coin, p.szi < 0, Math.abs(p.szi), { reduce: true })
         if (r.error) { as.journal.push({ t, kind: 'error', coin: p.coin, why: r.error }); continue }
         const f = P.paperFills().slice(0, P.paperFills().length - before)
-        as.journal.push({ t, kind: 'close', coin: p.coin, side: sideOf(p.szi), px: r.px, pnl: f.reduce((s, x) => s + Number(x.closedPnl || 0) - Number(x.fee || 0), 0), why })
+        as.journal.push({ t, kind: 'close', coin: p.coin, side: sideOf(p.szi), px: r.px, sz: Math.abs(p.szi), pnl: f.reduce((s, x) => s + Number(x.closedPnl || 0) - Number(x.fee || 0), 0), why })
         if (as.learn?.open) delete as.learn.open[p.coin]
       }
       for (const o of [...P.paperStore().orders]) P.paperCancel(o.oid)
@@ -247,6 +247,16 @@ export function createAgentRunner({ dir, paperHost, post, readings = () => ({}),
     const a = agents.find(x => x.personal)
     if (!a) return
     const as = agentState(st, a.id)
+    if (action === 'reset') {
+      // "just clean my tx but not what it has learned": a fresh $1,000 account, no record and no
+      // chart — and every weight, shadow call and stop/hold result it has learned, kept. Only what
+      // belonged to the old account goes: its open trades, its peak, a drawdown pause.
+      paperHost.withStore(secretOf(), a.id, mk, (P) => P.paperReset())
+      const learn = as.learn ?? initLearn(t)
+      learn.open = {}; learn.peak = null; learn.pausedBy = null
+      st.agents[a.id] = { last: 0, held: [], cool: {}, curve: [], journal: [{ t, kind: 'note', why: 'trades cleared: a fresh $1,000, what it learned kept' }], learn }
+      return
+    }
     if (action === 'clear') {
       // A clean slate: a fresh $1,000 paper account, no record, nothing learned.
       paperHost.withStore(secretOf(), a.id, mk, (P) => P.paperReset())

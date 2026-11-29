@@ -38,6 +38,7 @@ function armTable(rows, unit, T) {
 
 const STYLE_NAME = { cautious: ['Cautious', 'Prudente'], balanced: ['Balanced', 'Equilibrado'], aggressive: ['Aggressive', 'Agresivo'] }
 const HORIZON_NAME = { hours: ['Hours', 'Horas'], days: ['Days', 'Días'], weeks: ['Weeks', 'Semanas'] }
+const SIDES_NAME = { both: ['Long and short', 'Largo y corto'], long: ['Long only', 'Solo largo'], short: ['Short only', 'Solo corto'] }
 const MODE_NAME = { all: ['Every market', 'Todos los mercados'], allow: ['Only these', 'Solo estos'], block: ['All except these', 'Todos menos estos'] }
 
 function settingsHtml(cfg, { T, dev, draft, status }) {
@@ -51,6 +52,7 @@ function settingsHtml(cfg, { T, dev, draft, status }) {
       ${row(T('Pause if down', 'Pausa si cae'), c.pauseDDPct + '% ' + T('from its peak', 'desde su máximo'))}
       ${row(T('Markets', 'Mercados'), esc(T(...MODE_NAME[c.markets.mode])) + (c.markets.mode !== 'all' && c.markets.list.length ? ': ' + esc(c.markets.list.join(', ')) : ''))}
       ${row(T('Style', 'Estilo'), esc(T(...STYLE_NAME[c.style])) + ' · ' + esc(T(...HORIZON_NAME[c.horizon])))}
+      ${row(T('Sides', 'Lados'), esc(T(...SIDES_NAME[c.sides ?? 'both'])))}
       ${row(T('In the Bot Pit', 'En el Bot Pit'), c.arena ? T('Yes', 'Sí') : T('No', 'No'))}
     </div><p class="ag-none">${T('Settings can be changed in dev mode.', 'Los ajustes se cambian en modo dev.')}</p>`
   }
@@ -70,6 +72,7 @@ function settingsHtml(cfg, { T, dev, draft, status }) {
     <fieldset><legend>${T('Style / goal', 'Estilo / objetivo')}</legend>
       <label><span>${T('Temperament', 'Temperamento')}</span><select name="style">${opt(STYLE_NAME, c.style)}</select></label>
       <label><span>${T('Horizon', 'Horizonte')}</span><select name="horizon">${opt(HORIZON_NAME, c.horizon)}</select></label>
+      <label><span>${T('Sides', 'Lados')}</span><select name="sides">${opt(SIDES_NAME, c.sides ?? 'both')}</select></label>
     </fieldset>
     <fieldset><legend>${T('Arena', 'Arena')}</legend>
       <label class="rk-check"><input type="checkbox" name="arena"${c.arena ? ' checked' : ''}> ${T('Show it in the Bot Pit', 'Mostrarlo en el Bot Pit')}</label>
@@ -84,7 +87,7 @@ export function readForm(form) {
   return {
     maxLev: +f('maxLev').value, maxPositions: +f('maxPositions').value, maxLossPct: +f('maxLossPct').value, pauseDDPct: +f('pauseDDPct').value,
     markets: { mode: f('mode').value, list: f('list').value.split(/[\s,]+/).filter(Boolean) },
-    style: f('style').value, horizon: f('horizon').value, arena: f('arena').checked,
+    style: f('style').value, horizon: f('horizon').value, sides: f('sides').value, arena: f('arena').checked,
   }
 }
 
@@ -104,6 +107,7 @@ function controlsHtml(cfg, { T, dev, ctlStatus }) {
     ${b('pause', T('⏸ Pause', '⏸ Pausar'), st === 'running')}
     ${b('stop', T('⏹ Stop', '⏹ Detener'), st !== 'stopped')}
     ${b('restart', T('↻ Restart', '↻ Reiniciar'))}
+    ${b('reset', T('Clear trades', 'Borrar operaciones'), true, ' rk-danger')}
     ${b('clear', T('Clear track', 'Borrar historial'), true, ' rk-danger')}
     <span class="rk-ctl-status">${esc(ctlStatus ?? '')}</span>
   </div>`

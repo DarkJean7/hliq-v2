@@ -123,7 +123,17 @@ function cardHtml(a, hodl, rank) {
   const margin = ps.every(p => Number.isFinite(p.margin)) ? ps.reduce((x, p) => x + p.margin, 0) : null
   const pos = ps.map(p => posHtml(a, p)).join('')
   const KIND = { open: T('Opened', 'Abrió'), close: T('Closed', 'Cerró'), stop: T('Stopped', 'Stop'), skip: T('Skipped', 'Omitió'), error: T('Error', 'Error'), note: T('You', 'Tú') }
-  const jr = (a.journal ?? []).map(j => `<tr class="ag-j-${j.kind}"><td>${esc(dt(j.t))}</td><td>${KIND[j.kind] ?? esc(j.kind)}</td><td>${j.coin ? `<b>${esc(j.coin)}</b>` : ''}${j.side ? ` <span class="${j.side === 'long' ? 'pos' : 'neg'}">${j.side === 'long' ? T('long', 'largo') : T('short', 'corto')}</span>` : ''}</td><td>${j.px ? pxFmt(j.px) : ''}</td><td class="${cls(j.pnl)}">${Number.isFinite(j.pnl) ? sgnUsd(j.pnl) : ''}</td><td class="ag-why">${esc(j.why ?? '')}</td></tr>`).join('')
+  // "add amount of tokens opened/closed and its $ value". An open has always recorded its size; a
+  // close or a stop only since then — for an older one, the size is the open it ended, which is
+  // the next "open" of that coin and side further down (newest first). Bots never resize.
+  const J = a.journal ?? []
+  const sizeOf = (j, i) => {
+    if (Number.isFinite(j.sz)) return j.sz
+    if (j.kind !== 'close' && j.kind !== 'stop') return null
+    const o = J.slice(i + 1).find(x => x.kind === 'open' && x.coin === j.coin && x.side === j.side)
+    return Number.isFinite(o?.sz) ? o.sz : null
+  }
+  const jr = J.map((j, i) => { const sz = j.coin ? sizeOf(j, i) : null; return `<tr class="ag-j-${j.kind}"><td>${esc(dt(j.t))}</td><td>${KIND[j.kind] ?? esc(j.kind)}</td><td>${j.coin ? `<b>${esc(j.coin)}</b>` : ''}${j.side ? ` <span class="${j.side === 'long' ? 'pos' : 'neg'}">${j.side === 'long' ? T('long', 'largo') : T('short', 'corto')}</span>` : ''}</td><td>${j.px ? pxFmt(j.px) : ''}</td><td title="${sz == null ? '' : esc(String(sz))}">${sz == null ? '' : esc(szFmt(sz))}</td><td>${sz != null && j.px ? usd(sz * j.px) : ''}</td><td class="${cls(j.pnl)}">${Number.isFinite(j.pnl) ? sgnUsd(j.pnl) : ''}</td><td class="ag-why">${esc(j.why ?? '')}</td></tr>` }).join('')
   const now = data?.at ?? Date.now()
   return `<div class="ag-card${isOpen ? ' open' : ''}${a.baseline ? ' base' : ''}" data-ag="${esc(a.id)}">
     <button class="ag-head" data-ag-open="${esc(a.id)}" aria-expanded="${isOpen}">
@@ -152,7 +162,7 @@ function cardHtml(a, hodl, rank) {
       <h4>${T('Positions', 'Posiciones')}</h4>
       ${pos ? `<div class="ag-poss">${pos}</div>` : `<p class="ag-none">${T('Flat — nothing qualifies right now.', 'Sin posiciones — nada califica ahora mismo.')}</p>`}
       <h4>${T('Journal', 'Diario')}</h4>
-      ${jr ? `<div class="ag-tbl-wrap" data-dragscroll><table class="ag-tbl ag-journal"><thead><tr><th>${T('When', 'Cuándo')}</th><th>${T('Action', 'Acción')}</th><th>${T('Market', 'Mercado')}</th><th>${T('Price', 'Precio')}</th><th>PnL</th><th>${T('Why', 'Por qué')}</th></tr></thead><tbody>${jr}</tbody></table></div>` : `<p class="ag-none">${T('No trades yet.', 'Aún sin operaciones.')}</p>`}
+      ${jr ? `<div class="ag-tbl-wrap" data-dragscroll><table class="ag-tbl ag-journal"><thead><tr><th>${T('When', 'Cuándo')}</th><th>${T('Action', 'Acción')}</th><th>${T('Market', 'Mercado')}</th><th>${T('Price', 'Precio')}</th><th>${T('Size', 'Tamaño')}</th><th>${T('Value', 'Valor')}</th><th>PnL</th><th>${T('Why', 'Por qué')}</th></tr></thead><tbody>${jr}</tbody></table></div>` : `<p class="ag-none">${T('No trades yet.', 'Aún sin operaciones.')}</p>`}
     </div>` : ''}
   </div>`
 }
@@ -297,6 +307,7 @@ async function saveRekt(form) {
 const CONFIRM = {
   stop: ['Stop Rekt-01? It closes every position now at the market and opens nothing until you start it again.', '¿Detener Rekt-01? Cierra todas sus posiciones ahora a mercado y no abre nada hasta que lo inicies.'],
   restart: ['Restart Rekt-01? It closes every position now and decides afresh. Its money, record and what it learned stay.', '¿Reiniciar Rekt-01? Cierra todas sus posiciones ahora y decide de nuevo. Su dinero, historial y lo aprendido se mantienen.'],
+  reset: ["Clear Rekt-01's trades? Its positions, record and chart are wiped and it starts again with $1,000. What it has learned is kept.", '¿Borrar las operaciones de Rekt-01? Se borran sus posiciones, historial y gráfico y empieza de nuevo con $1.000. Lo aprendido se mantiene.'],
   clear: ["Clear Rekt-01's track? Its positions, record, chart and everything it learned are wiped, and it starts again with $1,000. This cannot be undone.", '¿Borrar el historial de Rekt-01? Se borran sus posiciones, historial, gráfico y todo lo aprendido, y empieza de nuevo con $1,000. No se puede deshacer.'],
 }
 async function controlRekt(action) {
