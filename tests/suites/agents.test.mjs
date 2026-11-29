@@ -24,8 +24,13 @@ for (let i = 0; i < 30; i++) daily['C' + i] = days(90, (i < 3 ? 0.006 : i < 5 ? 
 daily.BTC = days(90, 0.001, 5e6)
 
 console.log('-- the personas --')
-t('five agents, ids unique, HODL BTC is the only benchmark', AGENTS.length === 5 && new Set(AGENTS.map(a => a.id)).size === 5 && AGENTS.filter(a => a.baseline).map(a => a.id).join() === 'hodl')
-t('colours are fixed per agent and none is the app\'s green or red', new Set(AGENTS.map(a => a.color)).size === 5 && AGENTS.every(a => /^#[0-9a-f]{6}$/i.test(a.color)))
+// Nine since "lets add more bots. like for example a scalper one, a shorter only, long only, etc":
+// Scalper, Bull (long only), Bear (short only) and Breakout joined the first five.
+t('nine agents, ids unique, HODL BTC is the only benchmark', AGENTS.length === 9 && new Set(AGENTS.map(a => a.id)).size === 9 && AGENTS.filter(a => a.baseline).map(a => a.id).join() === 'hodl')
+// Green and red mean profit and loss in this app (--pos, --neg): a bot drawn in either reads as one.
+const hueOf = (hex) => { const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255); const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn; if (!d) return null; const h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; return (h * 60 + 360) % 360 }
+const pnlHue = (h) => h != null && ((h >= 100 && h <= 160) || h <= 15 || h >= 345)
+t('colours are fixed per agent and none is the app\'s green or red', new Set(AGENTS.map(a => a.color)).size === AGENTS.length && AGENTS.every(a => /^#[0-9a-f]{6}$/i.test(a.color)) && !AGENTS.some(a => pnlHue(hueOf(a.color))), AGENTS.map(a => [a.id, Math.round(hueOf(a.color))]))
 t('every agent explains itself in English and Spanish', AGENTS.every(a => a.blurb?.length === 2 && a.blurb.every(s => s.length > 40)))
 t('retOver: 30 days of +0.6% a day ≈ +19.7%', Math.abs(retOver(daily.C0, 30) - (1.006 ** 30 - 1) * 100) < 1e-9)
 t('retOver: unknown when the history does not reach', retOver(daily.C0.slice(0, 10), 30) === null)
@@ -94,11 +99,11 @@ try {
   await runner.tick()
   const s1 = JSON.parse(fs.readFileSync(runner.summaryFile, 'utf8'))
   const by = Object.fromEntries(s1.agents.map(a => [a.id, a]))
-  t('summary: all six agents (five house + Rekt-01), each starting at $1,000', s1.agents.length === 6 && s1.agents.every(a => a.start === 1000))
+  t('summary: all ten bots (nine house + Rekt-01), each starting at $1,000', s1.agents.length === 10 && s1.agents.every(a => a.start === 1000))
   // "add the agents to the paper leaderboard with their names and besides the name "(agent)""
   const b1 = JSON.parse(fs.readFileSync(runner.boardFile, 'utf8'))
   const bh = b1.agents.find(a => a.id === 'hodl')
-  t('board: every agent as a paper row named "<name> (agent)"', b1.agents.length === 6 && b1.agents.every(a => a.row.agent && a.row.name.endsWith(' (agent)')) && bh.row.name === 'HODL BTC (agent)', b1.agents.map(a => a.row.name))
+  t('board: every agent as a paper row named "<name> (agent)"', b1.agents.length === 10 && b1.agents.every(a => a.row.agent && a.row.name.endsWith(' (agent)')) && bh.row.name === 'HODL BTC (agent)', b1.agents.map(a => a.row.name))
   t('board: the row a person\'s account posts — equity, PnL, track, HL-shaped positions', Math.abs(bh.row.equity - by.hodl.equity) < 1e-6 && Number.isFinite(bh.row.pnl) && bh.row.track && bh.row.positions[0]?.position?.coin === 'BTC' && Number.isFinite(bh.row.healthPct), bh.row)
   t('board: its trades, for Visit — open fills with tid and startPosition', bh.fills.length === 1 && bh.fills[0].tid && bh.fills[0].startPosition === '0', bh.fills)
   t('hodl bought BTC at 1×', by.hodl.positions.length === 1 && by.hodl.positions[0].coin === 'BTC' && by.hodl.positions[0].lev === 1, by.hodl.positions)

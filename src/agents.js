@@ -63,6 +63,35 @@ function fill(keep, fresh, max, ctx) {
   return out
 }
 
+/** Mean close of the last `n` daily candles. Null when the history does not reach. */
+export function smaOf(daily, n) {
+  const c = daily ?? []
+  if (c.length < n) return null
+  return c.slice(-n).reduce((s, k) => s + k.c, 0) / n
+}
+
+/**
+ * Bull and Bear: the same trend rule, one side each. Enter on a 30-day move of 10% or more that
+ * the last week still agrees with; keep while the 30-day holds 5% the right way.
+ */
+function oneSided(ctx, bot, side) {
+  const uni = liquidUniverse(ctx.daily)
+  if (uni.length < 10) return null
+  const dir = side === 'long' ? 1 : -1
+  const keep = []
+  for (const h of ctx.held ?? []) {
+    if (h.side !== side) continue                                            // never holds the other side
+    const r30 = retOver(ctx.daily[h.coin], 30)
+    if (r30 == null) { keep.push({ coin: h.coin, side, why: 'no candles: kept' }); continue }
+    if (r30 * dir >= 5) keep.push({ coin: h.coin, side, why: `30d ${pct(r30)}, trend holding` })
+  }
+  const cands = uni.map(coin => ({ coin, r30: retOver(ctx.daily[coin], 30), r7: retOver(ctx.daily[coin], 7) }))
+    .filter(x => x.r30 != null && x.r7 != null && x.r30 * dir >= 10 && x.r7 * dir > 0)
+    .sort((a, b) => (b.r30 - a.r30) * dir)
+    .map(x => ({ coin: x.coin, side, stopPct: 12, why: `30d ${pct(x.r30)}, 7d ${pct(x.r7)}: ${side === 'long' ? 'still rising' : 'still falling'}` }))
+  return fill(keep, cands, bot.max, ctx)
+}
+
 export const AGENTS = [
   {
     id: 'oracle', name: 'Oracle', color: '#4da3ff', lev: 2, max: 3, every: HOUR,
@@ -137,6 +166,68 @@ export const AGENTS = [
         .filter(x => x.f >= 0.00005 || x.f <= -0.00003).sort((a, b) => Math.abs(b.f) - Math.abs(a.f))
         .map(x => ({ coin: x.coin, side: x.f > 0 ? 'short' : 'long', stopPct: 10, why: `funding ${fr(x.f)}: ${x.f > 0 ? 'longs' : 'shorts'} crowded` }))
       return fill(keep, cands, this.max, ctx)
+    },
+  },
+  // ── "lets add more bots. like for example a scalper one, a shorter only, long only, etc" ──
+  {
+    id: 'scalper', name: 'Scalper', color: '#fb923c', lev: 3, max: 3, every: HOUR, fast: true,
+    blurb: ['Trades the Oracle\'s 1-hour calls: the 3 strongest with a score of 50 or more, long or short, with a tight stop (1.5–4%, from the call\'s expected move). Out when the call fades below 20 or flips, or after 6 hours, whichever comes first.',
+            'Opera las lecturas de 1 hora del Oráculo: las 3 más fuertes con puntuación de 50 o más, largo o corto, con un stop ajustado (1,5–4%, según el movimiento esperado). Sale cuando la lectura baja de 20 o se invierte, o a las 6 horas, lo que ocurra primero.'],
+    decide(ctx) {
+      const fresh = Object.entries(ctx.fast ?? {}).filter(([, r]) => r && Number.isFinite(r.score) && ctx.now - r.t < 2 * HOUR)
+      if (!fresh.length) return null
+      const R = Object.fromEntries(fresh)
+      const keep = []
+      for (const h of ctx.held ?? []) {
+        const age = ctx.now - (h.openedAt ?? ctx.now)
+        if (age >= 6 * HOUR) continue                                          // a scalp, not a position
+        const r = R[h.coin]
+        if (!r) { keep.push({ coin: h.coin, side: h.side, why: 'no fresh 1h call: kept' }); continue }
+        const s = h.side === 'long' ? r.score : -r.score
+        if (s >= 20) keep.push({ coin: h.coin, side: h.side, why: `1h call still ${r.score > 0 ? '+' : ''}${r.score}, ${Math.floor(age / HOUR)}h of 6` })
+      }
+      const cands = fresh.filter(([, r]) => Math.abs(r.score) >= 50).sort((a, b) => Math.abs(b[1].score) - Math.abs(a[1].score))
+        .map(([coin, r]) => ({ coin, side: r.score > 0 ? 'long' : 'short', stopPct: Math.min(4, Math.max(1.5, 150 * (r.sigma || 0.01))), why: `Oracle 1h call ${r.score > 0 ? '+' : ''}${r.score}` }))
+      return fill(keep, cands, this.max, ctx)
+    },
+  },
+  {
+    id: 'bull', name: 'Bull', color: '#a3e635', lev: 2, max: 3, every: 24 * HOUR,
+    blurb: ['Long only. Buys the 3 strongest 30-day trends (+10% or more) among the 25 most traded markets that are still rising this week. Kept while the 30-day stays at +5% or better. 12% stop.',
+            'Solo largo. Compra las 3 tendencias de 30 días más fuertes (+10% o más) entre los 25 mercados más operados que siguen subiendo esta semana. Mantiene mientras los 30 días sigan en +5% o más. Stop 12%.'],
+    decide(ctx) { return oneSided(ctx, this, 'long') },
+  },
+  {
+    id: 'bear', name: 'Bear', color: '#6366f1', lev: 2, max: 3, every: 24 * HOUR,
+    blurb: ['Short only. Sells the 3 weakest 30-day trends (−10% or worse) among the 25 most traded markets that are still falling this week. Kept while the 30-day stays at −5% or worse. 12% stop.',
+            'Solo corto. Vende las 3 tendencias de 30 días más débiles (−10% o peor) entre los 25 mercados más operados que siguen bajando esta semana. Mantiene mientras los 30 días sigan en −5% o peor. Stop 12%.'],
+    decide(ctx) { return oneSided(ctx, this, 'short') },
+  },
+  {
+    id: 'breakout', name: 'Breakout', color: '#14b8a6', lev: 2, max: 3, every: 24 * HOUR,
+    blurb: ['Buys a close at a new 20-day high and sells one at a new 20-day low, among the 25 most traded markets. Out when the price crosses back over its 10-day average, or after 10 days. 8% stop.',
+            'Compra un cierre en un nuevo máximo de 20 días y vende uno en un nuevo mínimo de 20 días, entre los 25 mercados más operados. Sale cuando el precio cruza de vuelta su media de 10 días, o a los 10 días. Stop 8%.'],
+    decide(ctx) {
+      const uni = liquidUniverse(ctx.daily)
+      if (uni.length < 10) return null
+      const keep = []
+      for (const h of ctx.held ?? []) {
+        const c = ctx.daily[h.coin], ma = smaOf(c, 10), last = c?.at(-1)?.c
+        const age = ctx.now - (h.openedAt ?? ctx.now)
+        if (ma == null || !(last > 0)) { keep.push({ coin: h.coin, side: h.side, why: 'no candles: kept' }); continue }
+        if (age >= 10 * DAY) continue
+        if (h.side === 'long' ? last > ma : last < ma) keep.push({ coin: h.coin, side: h.side, why: `${h.side === 'long' ? 'above' : 'below'} its 10-day average, day ${Math.floor(age / DAY) + 1} of 10` })
+      }
+      const cands = []
+      for (const coin of uni) {
+        const c = ctx.daily[coin]
+        if (!c || c.length < 22) continue
+        const last = c.at(-1).c, prev = c.slice(-21, -1).map(k => k.c)
+        const hi = Math.max(...prev), lo = Math.min(...prev)
+        if (last > hi) cands.push({ coin, side: 'long', stopPct: 8, x: last / hi - 1, why: `closed at a 20-day high (${pct((last / hi - 1) * 100)} past it)` })
+        else if (last < lo) cands.push({ coin, side: 'short', stopPct: 8, x: 1 - last / lo, why: `closed at a 20-day low (${pct(-(1 - last / lo) * 100)} under it)` })
+      }
+      return fill(keep, cands.sort((a, b) => b.x - a.x), this.max, ctx)
     },
   },
   {

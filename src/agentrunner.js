@@ -52,7 +52,7 @@ const sideOf = (szi) => (szi > 0 ? 'long' : 'short')
  */
 export const ALL_AGENTS = [...AGENTS, rektAgent]
 
-export function createAgentRunner({ dir, paperHost, post, readings = () => ({}), oracleDir, now = () => Date.now(), log = console, agents = ALL_AGENTS, rng = Math.random }) {
+export function createAgentRunner({ dir, paperHost, post, readings = () => ({}), fastReadings = () => ({}), oracleDir, now = () => Date.now(), log = console, agents = ALL_AGENTS, rng = Math.random }) {
   mkdirSync(dir, { recursive: true })
   const SECRET = join(dir, 'secret'), STATE = join(dir, 'state.json'), SUMMARY = join(dir, 'summary.json'), LEASE = join(dir, 'lease')
   // The agents' rows on the paper leaderboard, and their trades for its Visit view (src/paperboard.js).
@@ -354,10 +354,12 @@ export function createAgentRunner({ dir, paperHost, post, readings = () => ({}),
         for (const c of cmds) { try { applyCommand(st, c, m0) } catch (e) { log.warn?.(`[agents] control ${c.action}: ${e.message}`) } }
       }
       const due = agents.filter(a => t - agentState(st, a.id).last >= a.every)
-      const needDaily = due.some(a => a.id !== 'oracle' && a.id !== 'hodl')
+      const needDaily = due.some(a => a.id !== 'oracle' && a.id !== 'hodl' && !a.fast)
       const ctxBase = {
         config: configOf(),
         readings: due.some(a => a.id === 'oracle' || a.stateful) ? readings() : {},
+        // The Oracle's 1-hour calls, for a bot that trades by the hour (the Scalper).
+        fast: due.some(a => a.fast) ? fastReadings() : {},
         daily: needDaily ? daily() : {},
       }
       const heldCoins = agents.flatMap(a => agentState(st, a.id).held.map(h => h.coin))
@@ -365,7 +367,7 @@ export function createAgentRunner({ dir, paperHost, post, readings = () => ({}),
       // its own dex's allMids, which marketFor reads only for dexes it is handed a coin of. One
       // coin per dex in the history or the Oracle's calls prices that whole dex (2 weight each),
       // so whatever a bot picks can be opened, not just scored.
-      const hip3 = [...new Map([...Object.keys(ctxBase.daily ?? {}), ...Object.keys(ctxBase.readings ?? {})]
+      const hip3 = [...new Map([...Object.keys(ctxBase.daily ?? {}), ...Object.keys(ctxBase.readings ?? {}), ...Object.keys(ctxBase.fast ?? {})]
         .filter(c => c.includes(':')).map(c => [c.split(':')[0], c])).values()]
       const mk = await marketWith([...heldCoins, ...hip3])
       ctxBase.funding = mk.funding ?? {}

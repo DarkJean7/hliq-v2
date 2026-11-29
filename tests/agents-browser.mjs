@@ -36,7 +36,9 @@ const NOW = Date.now(), H = 3600e3
 const RET = { oracle: 1.5, momentum: 6.2, dip: -3.1, funding: 0.4, hodl: 2.0, rekt01: 3.0 }
 const SUMMARY = {
   at: NOW - 60e3, started: NOW - 48 * H,
-  agents: [...AGENTS, rektAgent].map(a => {
+  // The six this suite was written around; the bots added since (Scalper, Bull, Bear, Breakout)
+  // are tested on their own rules in suites/newbots.test.mjs and change nothing on this screen.
+  agents: [...AGENTS, rektAgent].filter(a => a.id in RET).map(a => {
     const end = 1000 * (1 + RET[a.id] / 100)
     const curve = Array.from({ length: 49 }, (_, i) => [NOW - (48 - i) * H, 1000 + (end - 1000) * i / 48])
     return {

@@ -499,6 +499,7 @@ const agentRunner = createAgentRunner({
   paperHost,
   post: popInfo,
   readings: () => latestReadings(olLoad().entries, 24),
+  fastReadings: () => latestReadings(olLoad().entries, 1),
   oracleDir: join(__dirname, 'data', 'oracle'),
 })
 setInterval(() => { agentRunner.tick() }, 60_000).unref?.()
