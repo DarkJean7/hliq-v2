@@ -2941,13 +2941,12 @@ export function renderPnLCalendar(fills, month, year, ledger = [], rootId = 'cal
     const gap = ddPeak - ddRun
     if (gap > maxDD) { maxDD = gap; ddFrom = ddPeakKey; ddTo = k }
   }
-  // Max upside, the mirror (src/runup.js): the biggest climb from a low to a later high —
-  // "lets also include max upside". Same two sources, same order of preference.
-  let upLow = 0, upRun = 0, maxUp = 0, upFrom = null, upTo = null, upLowKey = null
+  // Max upside (src/runup.js): the best the month's running PnL got above where it started —
+  // "do number 2", the peak the chart shows, not a climb from a low. Same two sources.
+  let upRun = 0, maxUp = 0, upFrom = null, upTo = null
   for (const k of ordered) {
     upRun += byDay[k].pnl
-    if (upRun < upLow) { upLow = upRun; upLowKey = k }
-    if (upRun - upLow > maxUp) { maxUp = upRun - upLow; upFrom = upLowKey; upTo = k }
+    if (upRun > maxUp) { maxUp = upRun; upTo = k }
   }
   const _monthSeries = monthAccumSeries(monthChartData(fills).portfolio, monthBounds(year, month))
   {
@@ -2957,7 +2956,7 @@ export function renderPnLCalendar(fills, month, year, ledger = [], rootId = 'cal
         ? `${new Date(ts).getFullYear()}-${String(new Date(ts).getMonth() + 1).padStart(2, '0')}-${String(new Date(ts).getDate()).padStart(2, '0')}`
         : null
       maxUp  = _up.rise
-      upFrom = _up.rise > 0 ? _k(_up.from) : null
+      upFrom = null   // always the month's start now: show only the day it peaked
       upTo   = _up.rise > 0 ? _k(_up.to)   : null
     }
   }
@@ -3086,7 +3085,7 @@ export function renderPnLCalendar(fills, month, year, ledger = [], rootId = 'cal
           : `<div class="stat-sub">${ddBasis === 'live' ? 'never gave any back' : 'no closed losses'}</div>`}
       </div>
       <div class="stat-card" title="${ddBasis === 'live'
-        ? 'The most this month&apos;s PnL climbed from a low, unrealized included'
+        ? 'The highest this month&apos;s PnL got above where it started, unrealized included'
         : 'From the closed days only — this view has no account history to read'}">
         <div class="stat-label">Max Upside</div>
         <div class="stat-value ${maxUp > 0 ? 'pos' : 'neu'}">${maxUp > 0 ? '+$' + fmtUSD(maxUp) : '$0'}</div>

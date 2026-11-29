@@ -2120,13 +2120,13 @@ function _simCalendarHtml(r, s) {
   // The month's drawdown from its own curve, open positions included, in dollars -- the same
   // reading the real calendar takes from the account's history.
   let peak = null, maxDD = 0, ddFrom = null, ddTo = null, peakAt = null
-  // …and its mirror, max upside: the biggest climb from a low to a later high.
+  // …and max upside: the highest the balance got above where it started (src/runup.js).
   let low = null, maxUp = 0, upFrom = null, upTo = null, lowAt = null
   for (const [t, v] of s.curve ?? []) {
     if (t < mStart || t >= mEnd) continue
     if (peak == null || v > peak) { peak = v; peakAt = t }
     if (peak - v > maxDD) { maxDD = peak - v; ddFrom = peakAt; ddTo = t }
-    if (low == null || v < low) { low = v; lowAt = t }
+    if (low == null) { low = v; lowAt = t }   // the month's start, not its low
     if (v - low > maxUp) { maxUp = v - low; upFrom = lowAt; upTo = t }
   }
 
@@ -2195,7 +2195,7 @@ function _simCalendarHtml(r, s) {
         <div class="stat-sub">${maxDD > 0 ? (lblT(ddFrom) === lblT(ddTo) ? lblT(ddTo) : lblT(ddFrom) + ' → ' + lblT(ddTo)) : _T('never gave any back', 'nunca devolvió nada')}</div></div>
       <div class="stat-card"><div class="stat-label">${_T('Max Upside', 'Subida máx.')}</div>
         <div class="stat-value ${maxUp > 0 ? 'pos' : 'neu'}">${maxUp > 0 ? '+$' + fmtUSD(maxUp) : '$0'}</div>
-        <div class="stat-sub">${maxUp > 0 ? (lblT(upFrom) === lblT(upTo) ? lblT(upTo) : lblT(upFrom) + ' → ' + lblT(upTo)) : _T('never climbed', 'nunca subió')}</div></div>
+        <div class="stat-sub">${maxUp > 0 ? lblT(upTo) : _T('never above its start', 'nunca por encima del inicio')}</div></div>
       <div class="stat-card"><div class="stat-label">${_T('Trades Made', 'Operaciones')}</div>
         <div class="stat-value neu">${monthTrades}</div>
         ${days.length ? `<div class="stat-sub">${_T('over', 'en')} ${days.length} ${days.length === 1 ? _T('day', 'día') : _T('days', 'días')} · ${monthTrades ? Math.round(monthWon / monthTrades * 100) : 0}% ${_T('won', 'ganadas')}</div>` : ''}</div>

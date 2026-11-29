@@ -1,6 +1,7 @@
-// Max upside: the mirror of max drawdown, wherever the app shows one.
-// "in the whole app we have some instances where it displays the max drawdown, lets also include
-// max upside". The largest climb from a low to a LATER high — never a high before the low.
+// Max upside, wherever the app shows one: the highest the curve got above where it STARTED.
+// It first shipped as a climb from the lowest low, and Dip buyer read "+35%" beside a chart that
+// peaked at +21% (−10% first, then $900 → $1,210). "do number 2": measured from the start, so it
+// is the peak of the "return since start" chart. The old low-based cases no longer describe it.
 // (A wallet's track record has its own suite, trackupside.test.mjs: trackrecord.js is loaded by
 // the strategy server, so it ships on its own.)
 import { maxRunupPct, maxRunupUsd } from '../../src/runup.js'
@@ -10,16 +11,17 @@ const t = (n, got, want) => { const ok = JSON.stringify(got) === JSON.stringify(
 const r1 = (x) => x == null ? x : Math.round(x * 10) / 10
 
 // ── an equity curve, in percent of the low ──
-t('100 → 80 → 120: the climb is from the low, +50%', r1(maxRunupPct([[1, 100], [2, 80], [3, 120]])), 50)
-t('a high BEFORE the low is not a climb: 150 → 100 → 110 is +10%', r1(maxRunupPct([[1, 150], [2, 100], [3, 110]])), 10)
+t('100 → 80 → 120: +20% above the start, not +50% from the low', r1(maxRunupPct([[1, 100], [2, 80], [3, 120]])), 20)
+t('Dip buyer: 1000 → 900 → 1210 is +21%, the chart\'s own peak', r1(maxRunupPct([[1, 1000], [2, 900], [3, 1210], [4, 1090]])), 21)
+t('a curve that never got above its start: 150 → 100 → 110 is 0', r1(maxRunupPct([[1, 150], [2, 100], [3, 110]])), 0)
 t('a curve that only fell has no upside — 0, not unknown', maxRunupPct([[1, 100], [2, 90], [3, 80]]), 0)
 t('fewer than two points is unknown', maxRunupPct([[1, 100]]), null)
-t('{ x, y } and bare numbers read the same', [r1(maxRunupPct([{ x: 1, y: 100 }, { x: 2, y: 80 }, { x: 3, y: 120 }])), r1(maxRunupPct([100, 80, 120]))], [50, 50])
-t('non-finite points are skipped', r1(maxRunupPct([[1, 100], [2, NaN], [3, 80], [4, 120]])), 50)
+t('{ x, y } and bare numbers read the same', [r1(maxRunupPct([{ x: 1, y: 100 }, { x: 2, y: 80 }, { x: 3, y: 120 }])), r1(maxRunupPct([100, 80, 120]))], [20, 20])
+t('non-finite points are skipped', r1(maxRunupPct([[1, 100], [2, NaN], [3, 80], [4, 120]])), 20)
 
 // ── a PnL curve, in dollars and when ──
 const u = maxRunupUsd([[1, 0], [2, -300], [3, 200], [4, 100]])
-t('PnL 0 → −300 → +200: +$500, from the low to the high', [u.rise, u.from, u.to], [500, 2, 3])
+t('PnL 0 → −300 → +200: +$200 above the start, peaking at point 3', [u.rise, u.from, u.to], [200, 1, 3])
 t('a PnL curve that only fell: $0', maxRunupUsd([[1, 0], [2, -50]]).rise, 0)
 
 // ── one trade: its best point, from the same candles as its worst ──

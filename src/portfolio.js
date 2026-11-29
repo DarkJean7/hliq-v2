@@ -1072,7 +1072,7 @@ function lineChart(series, days, { h = 300, fmt = short$, minZero = false, signe
 // ── the results table: sortable by any column ──
 const RES_COLS = [
   ['label', 'Strategy', 'Name'], ['final', 'Final', 'Final value'], ['ret', 'Return', 'Total return over the window'],
-  ['cagr', 'Annual', 'Annualised return (only over a year or more)'], ['maxDd', 'Max DD', 'Largest fall from a high'], ['maxUp', 'Max up', 'Largest climb from a low'],
+  ['cagr', 'Annual', 'Annualised return (only over a year or more)'], ['maxDd', 'Max DD', 'Largest fall from a high'], ['maxUp', 'Max up', 'Highest point above the start'],
   ['vol', 'Vol.', 'Annualised volatility of daily returns'], ['sharpe', 'Sharpe', 'Mean daily return over its volatility, annualised; no risk-free rate'],
   ['best', 'Best / worst', 'Best and worst single day (sorted by best)'], ['trades', 'Trades', 'Trades (trading strategies) or rebalances (allocation)'],
   ['costs', 'Costs', 'Fees + funding + slippage (funding: paid when positive, received when negative)'],
@@ -1080,7 +1080,7 @@ const RES_COLS = [
 let resSort = { key: null, asc: false }
 const costOf = (x) => (x.fees ?? 0) + (x.funding ?? 0) + (x.slippage ?? 0)
 /**
- * Max upside, as a fraction like maxDd: the largest climb from a low (src/runup.js), from the
+ * Max upside, as a fraction like maxDd: the highest point above the start (src/runup.js), from the
  * run's own equity — computed here rather than in pfbacktest.js, which the strategy server also
  * loads (a change there restarts every bot). Null when the run carries no curve.
  */

@@ -110,7 +110,7 @@ export function riskStats(curve) {
     volatility: enough && sd != null ? sd * Math.sqrt(365) * 100 : null,
     cagr,
     maxDD,
-    maxUp: maxRunupPct(curve) ?? 0,   // the mirror of maxDD: the largest climb from a low (src/runup.js)
+    maxUp: maxRunupPct(curve) ?? 0,   // the best point above the starting balance (src/runup.js)
     calmar: cagr != null && maxDD > 0 ? cagr / maxDD : null,
     bestDay: rets.length ? Math.max(...rets) * 100 : null,
     worstDay: rets.length ? Math.min(...rets) * 100 : null,
