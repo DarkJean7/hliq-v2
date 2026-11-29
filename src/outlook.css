@@ -261,3 +261,6 @@
 .ol-pool-per{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:6px 0 4px}
 .ol-pool-range{font-size:10.5px;color:var(--muted)}
 .ol-when{font-style:normal;font-size:10px;color:var(--muted);margin-left:4px;white-space:nowrap}
+
+/* Oracle full screen on the phone: the shared header carries the title, so the view's own goes. */
+.mob-ol-host .ol-head .ol-title { display: none; }

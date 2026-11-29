@@ -290,6 +290,9 @@ const main = fs.readFileSync('src/main.js', 'utf8'), html = fs.readFileSync('ind
 const view = fs.readFileSync('src/outlookview.js', 'utf8')
 // "remove oracle tab(next to positions), add an icon for it": a home ICON beside Calendar, not a tab.
 t('a home icon on the phone, not a tab', html.includes(`class="mob-v-act-sq" id="mobVTab-outlook" onclick="window.mobVTab('outlook')"`) && !/class="mob-v-tab"\s+id="mobVTab-outlook"/.test(html) && /_mobVActiveTab === 'outlook'/.test(main))
+// "make oracle a full window in mobile like calendar": a full-page view, the shared × header above
+// a host of its own (a repaint must not wipe the header), and the view's own title hidden there.
+t('full screen on the phone, under the shared header', /_MOBV_FULLPAGE = new Set\([^)]*'outlook'/.test(main) && main.includes(`_mobVFullHeader(_T('Oracle', 'Oráculo')) + '<div class="mob-ol-host"></div>'`) && main.includes('renderOutlook(host, _outlookCtx(), tick)') && fs.readFileSync('src/outlook.css', 'utf8').includes('.mob-ol-host .ol-head .ol-title { display: none; }'))
 t('…and it lights up while Oracle is open, and clears when you leave', main.split(`querySelectorAll('.mob-v-tab, #mobVTab-outlook')`).length - 1 >= 5)
 t('a tab on desktop', /switchTab\('outlook',this\)/.test(html) && /id="tab-outlook"/.test(html) && /name === 'outlook'/.test(main))
 t('positions are unknown until loaded, not empty', /positions: \(\) => state\.perpState \? \(state\.perpState\.assetPositions \?\? \[\]\) : null/.test(main))

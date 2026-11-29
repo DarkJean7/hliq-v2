@@ -12558,7 +12558,7 @@ const _MOBV_NAV_ORDER = ['trades', 'positions', 'outlook', 'orders', 'outcomes',
 // strip / sub-tabs) is hidden and the view renders its own sticky header + × back
 // button instead of sitting in the bottom half. Shared by the chrome-hide logic and
 // the watch-strip visibility check so they never drift apart.
-const _MOBV_FULLPAGE = new Set(['trade', 'settings', 'portfolio', 'calendar', 'transfers', 'trades', 'tokens', 'leaderboard', 'allocation', 'analysis', 'performance', 'replay', 'simulator', 'labs', 'agents'])
+const _MOBV_FULLPAGE = new Set(['trade', 'settings', 'portfolio', 'calendar', 'transfers', 'trades', 'tokens', 'leaderboard', 'allocation', 'analysis', 'performance', 'replay', 'simulator', 'labs', 'agents', 'outlook'])
 
 // Sticky full-page header with a × that returns to the home view. Used by every
 // full-screen tab so they share one look.
@@ -22484,8 +22484,13 @@ function _mobVRenderContent(tick = false) {
     return
   }
 
+  // Full screen, like Calendar ("make oracle a full window in mobile"): the shared header with
+  // its × above a host of its own, so the view's repaints never touch the header. Built once per
+  // visit; a tick finds the host already there and only the cards that changed are redrawn.
   if (_mobVActiveTab === 'outlook') {
-    renderOutlook(el, _outlookCtx(), tick)
+    let host = el.querySelector(':scope > .mob-ol-host')
+    if (!host) { el.innerHTML = _mobVFullHeader(_T('Oracle', 'Oráculo')) + '<div class="mob-ol-host"></div>'; host = el.querySelector(':scope > .mob-ol-host') }
+    renderOutlook(host, _outlookCtx(), tick)
     return
   }
 

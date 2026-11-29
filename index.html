@@ -2637,10 +2637,11 @@
     <button class="mob-v-act-sq" onclick="window.mobVGoTab('calendar')" aria-label="Calendar">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
     </button>
-    <!-- Oracle lives here now, not as a tab beside Positions; Analysis is in More. The id keeps
-         mobVTab('outlook') lighting it up as the active view. -->
+    <!-- Oracle lives here now, not as a tab beside Positions; Analysis is in More. It opens full
+         screen like Calendar. The id is the one mobVTab('outlook') and the routers look for. -->
     <button class="mob-v-act-sq" id="mobVTab-outlook" onclick="window.mobVTab('outlook')" aria-label="Oracle" title="Oracle">
-      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" width="20" height="20"><path d="M1 12l4-4 3 2 6-6"/><path d="M8 10l6 3M8 10l6-1" stroke-dasharray="1.5 1.5"/></svg>
+      <!-- "maybe like a sauron eye": a lidless eye, a fiery iris, a slit pupil. -->
+      <svg viewBox="0 0 24 24" width="22" height="22" stroke-linejoin="round"><path d="M1.5 12C4.5 6.5 8 4.5 12 4.5S19.5 6.5 22.5 12C19.5 17.5 16 19.5 12 19.5S4.5 17.5 1.5 12Z" fill="none" stroke="currentColor" stroke-width="1.6"/><ellipse cx="12" cy="12" rx="4.3" ry="5.7" fill="#f97316"/><ellipse cx="12" cy="12" rx="2.6" ry="4.4" fill="#fbbf24" opacity=".55"/><path d="M12 6.9C11.1 9.3 11.1 14.7 12 17.1 12.9 14.7 12.9 9.3 12 6.9Z" fill="#0b0b10"/></svg>
     </button>
   </div>
 
