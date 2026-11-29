@@ -329,6 +329,8 @@ export function createAgentRunner({ dir, paperHost, post, readings = () => ({}),
       rows.push({
         id: a.id, name: a.name, color: a.color, blurb: a.blurb, lev: a.levOf?.(cfg) ?? a.lev, max: a.maxOf?.(cfg) ?? a.max, every: a.every, baseline: !!a.baseline,
         ...(a.personal ? { personal: true, hidden: !cfg.arena, config: cfg, learn: a.describe(as.learn ?? initLearn(t), cfg) } : {}),
+        // When this run began: its curve's first point — Restart and Clear trades both empty it.
+        since: curve[0]?.[0] ?? t,
         equity: acct.equity, start: acct.deposited, ret: (acct.equity / acct.deposited - 1) * 100,
         maxDD: maxDrawdown(curve), maxUp: maxRunupPct(curve) ?? 0, trades: closed.length, wins: closed.filter(j => j.pnl > 0).length,
         realized: closed.reduce((x, j) => x + j.pnl, 0), cash: Number.isFinite(acct.cash) ? acct.cash : null,

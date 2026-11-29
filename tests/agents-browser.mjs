@@ -43,6 +43,7 @@ const SUMMARY = {
     const curve = Array.from({ length: 49 }, (_, i) => [NOW - (48 - i) * H, 1000 + (end - 1000) * i / 48])
     return {
       id: a.id, name: a.name, color: a.color, blurb: a.blurb, lev: a.lev, max: a.max, every: a.every, baseline: !!a.baseline,
+      ...(a.id === 'momentum' ? { since: Date.UTC(2026, 10, 20, 12) } : {}),   // the others: no field, an older summary
       equity: end, start: 1000, ret: RET[a.id], maxDD: a.id === 'dip' ? 4.2 : 0, trades: a.id === 'momentum' ? 4 : 0, wins: a.id === 'momentum' ? 3 : 0,
       positions: a.id === 'momentum' ? [{ coin: 'SOL', szi: 3.2, entryPx: 150, mark: 155, upnl: 16, lev: 2, value: 496, liq: 80.5, margin: 248, cross: true, funding: -0.42 }, { coin: 'DOGE', szi: -2000, entryPx: 0.2, mark: 0.19, upnl: 20, lev: 2, value: 380, liq: null, margin: 190, cross: true, funding: 0.1 }] : [],
       realized: a.id === 'momentum' ? 45.5 : 0, cash: 300,
@@ -171,6 +172,10 @@ for (const [label, opts] of [['phone', { ...devices['iPhone 14 Pro'] }], ['deskt
   t(`${label}: no liquidation price is "None", not 0; a short's size in its tokens`, [doge['Liq. price'], doge.Size], ['None', '2,000 DOGE'])
   t(`${label}: the card adds unrealized, realized, exposure, margin and free cash`, await p.evaluate(() => { const s = document.querySelector('.ag-card[data-ag="momentum"] .ag-stats').textContent.replace(/\s+/g, ' ')
     return ['Unrealized PnL+$36.00', 'Realized PnL+$45.50', 'Exposure$876', 'Margin used$438.00', 'Free cash$300.00'].filter(x => !s.includes(x)) }), [])
+  // "make the bot collapsed card also includes the date it started running that bot": the server's
+  // `since`, or the curve's first point from a summary written before the field existed.
+  t(`${label}: a collapsed card says when the bot started running`, await p.evaluate(() => [...document.querySelectorAll('.ag-card:not(.open) .ag-stats')].map(e => e.textContent.replace(/\s+/g, ' ')).every(x => /Running since\S/.test(x) && !x.includes('Running since—'))), true)
+  t(`${label}: …from the server's date when it has one`, await p.evaluate(() => document.querySelector('.ag-card[data-ag="momentum"] .ag-stats').textContent.replace(/\s+/g, ' ').match(/Running since(.*?\d{4})/)?.[1].includes('20')), true)
   t(`${label}: it fits, no sideways page scroll`, await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.querySelector('.ag-scroll').scrollWidth <= document.querySelector('.ag-scroll').clientWidth), true)
   if (SHOT) await p.screenshot({ path: `${SHOT}/agents-${label}.png` })
 
