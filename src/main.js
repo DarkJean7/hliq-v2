@@ -8967,7 +8967,7 @@ window.__mobMoreTab = function(name) {
     if (name === 'strategies') { _stratsFull = true; _stratsApplyFull() }
     if (name === 'agents') _agentsEnter = true
     _mobVActiveTab = name
-    document.querySelectorAll('.mob-v-tab').forEach(b => b.classList.remove('active'))
+    document.querySelectorAll('.mob-v-tab, #mobVTab-outlook').forEach(b => b.classList.remove('active'))
     _mobVRenderContent()
     if (_currentLang !== 'en') window.__i18nApply()
   } else {
@@ -27064,7 +27064,7 @@ window._mobVApplyThresholds = function() {
 window.mobVTab = function(name) {
   if (name === 'calendar') _collapseMonthChart()
   _mobVActiveTab = name
-  document.querySelectorAll('.mob-v-tab').forEach(b => b.classList.remove('active'))
+  document.querySelectorAll('.mob-v-tab, #mobVTab-outlook').forEach(b => b.classList.remove('active'))
   const btn = document.getElementById('mobVTab-' + name)
   if (btn) btn.classList.add('active')
   // Top-strip tabs live under Home — clear other bottom-nav highlights (e.g. History)
@@ -27081,7 +27081,7 @@ window.mobVHome = function() {
   _mobVActiveTab = 'positions'
   document.querySelectorAll('.mob-v-bottom-btn').forEach(b => b.classList.remove('active'))
   document.getElementById('mobVBotHome')?.classList.add('active')
-  document.querySelectorAll('.mob-v-tab').forEach(b => b.classList.remove('active'))
+  document.querySelectorAll('.mob-v-tab, #mobVTab-outlook').forEach(b => b.classList.remove('active'))
   document.getElementById('mobVTab-positions')?.classList.add('active')
   mobVShow()
   _mobVRenderContent()
@@ -27101,7 +27101,7 @@ window.mobVGoTab = function(tabName) {
   const _mobTabs = new Set(['trades', 'leaderboard', 'portfolio', 'calendar', 'tokens', 'watch', 'strategies', 'performance', 'transfers', 'settings', 'trade', 'pulse', 'allocation', 'analysis', 'replay', 'simulator', 'labs', 'agents'])
   if (_mobTabs.has(tabName)) {
     _mobVActiveTab = tabName
-    document.querySelectorAll('.mob-v-tab').forEach(b => b.classList.remove('active'))
+    document.querySelectorAll('.mob-v-tab, #mobVTab-outlook').forEach(b => b.classList.remove('active'))
     // Highlight the matching bottom-nav icon (like Home) so the active tab shows.
     const _botBtn = { trades: 'mobVBotHistory' }[tabName]
     if (_botBtn) document.getElementById(_botBtn)?.classList.add('active')
@@ -41633,7 +41633,7 @@ function _goMobileShell() {
   renderMobileView()
   // The phone's routers light the nav themselves; arriving this way skips them, and the
   // screen was right while the tab strip underneath still pointed somewhere else.
-  document.querySelectorAll('.mob-v-tab').forEach(b =>
+  document.querySelectorAll('.mob-v-tab, #mobVTab-outlook').forEach(b =>
     b.classList.toggle('active', b.id === 'mobVTab-' + _mobVActiveTab))
   document.querySelectorAll('.mob-v-bottom-btn').forEach(b => b.classList.remove('active'))
   const _bot = _mobVActiveTab === 'trades' ? 'mobVBotHistory' : 'mobVBotHome'

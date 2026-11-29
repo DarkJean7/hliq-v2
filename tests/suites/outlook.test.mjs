@@ -288,7 +288,9 @@ t('no replay: no detail, not zeros', O2.bandTable([], 24) === null && O2.moveDis
 console.log('-- wiring --')
 const main = fs.readFileSync('src/main.js', 'utf8'), html = fs.readFileSync('index.html', 'utf8'), ana = fs.readFileSync('src/analysis.js', 'utf8')
 const view = fs.readFileSync('src/outlookview.js', 'utf8')
-t('a home tab on the phone', /id="mobVTab-outlook"/.test(html) && /_mobVActiveTab === 'outlook'/.test(main))
+// "remove oracle tab(next to positions), add an icon for it": a home ICON beside Calendar, not a tab.
+t('a home icon on the phone, not a tab', html.includes(`class="mob-v-act-sq" id="mobVTab-outlook" onclick="window.mobVTab('outlook')"`) && !/class="mob-v-tab"\s+id="mobVTab-outlook"/.test(html) && /_mobVActiveTab === 'outlook'/.test(main))
+t('…and it lights up while Oracle is open, and clears when you leave', main.split(`querySelectorAll('.mob-v-tab, #mobVTab-outlook')`).length - 1 >= 5)
 t('a tab on desktop', /switchTab\('outlook',this\)/.test(html) && /id="tab-outlook"/.test(html) && /name === 'outlook'/.test(main))
 t('positions are unknown until loaded, not empty', /positions: \(\) => state\.perpState \? \(state\.perpState\.assetPositions \?\? \[\]\) : null/.test(main))
 t('candles come from the Analysis cache', /export function analysisRaw/.test(ana) && /ensureAnalysis\(due\)/.test(view))

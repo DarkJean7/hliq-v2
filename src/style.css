@@ -6013,10 +6013,11 @@ body.layout-mobile .nav-tabs { display: none !important; }
   flex: 0 0 auto;
   transition: background .15s, color .15s;
 }
-.mob-v-tab.active {
+.mob-v-tab.active, .mob-v-act-sq.active {
   color: var(--accent);
   background: color-mix(in oklch, var(--accent) 13%, transparent);
 }
+.mob-v-act-sq.active { border-color: color-mix(in oklch, var(--accent) 45%, transparent); }
 .mob-tab-badge {
   position: static;            /* inline after the label */
   background: var(--panel-3);
