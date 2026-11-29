@@ -11,7 +11,9 @@ const portfolio = [['perpAllTime', {
   accountValueHistory: [[1, '1000'], [2, '800'], [3, '1800'], [4, '1700']],
 }]]
 const tr = trackRecord({ windows: {}, portfolio })
-t('+$1,000 from the low, 125% of the $800 held at the low', [tr.maxUpside.usd, r1(tr.maxUpside.pct), tr.maxUpside.troughAt, tr.maxUpside.peakAt], [1000, 125, 2, 3])
+// Measured from the start, not the low: it once read +$1,000 here (−400 → +600), which is a climb
+// out of a hole, not upside on the $1,000 put in. "do number 2".
+t('+$600 above the start, 60% of the $1,000 held then', [tr.maxUpside.usd, r1(tr.maxUpside.pct), tr.maxUpside.troughAt, tr.maxUpside.peakAt], [600, 60, 1, 3])
 t('…beside its drawdown, which is unchanged', tr.maxDrawdown.usd, 400)
 const tiny = trackRecord({ windows: {}, portfolio: [['perpAllTime', { pnlHistory: [[1, '0'], [2, '200']], accountValueHistory: [[1, '3'], [2, '203']] }]] })
 t('a $3 account: the dollars, but no percentage that means nothing', [tiny.maxUpside.usd, tiny.maxUpside.pct], [200, null])

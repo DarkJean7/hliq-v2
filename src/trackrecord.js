@@ -236,9 +236,10 @@ export function trackRecord({ windows, portfolio, lastFillAt, openLoss, holds } 
 }
 
 /**
- * The mirror of drawdown(): the largest climb of all-time PnL from a low to a later high —
- * "lets also include max upside". Dollars from the PnL history, so deposits and withdrawals
- * do not count as a climb. The percentage is against what the account held AT THE LOW, the
+ * Max upside: the highest all-time PnL got above where its history starts — "lets also include
+ * max upside", then "do number 2" (from the start, not the lowest low). Dollars from the PnL
+ * history, so deposits and withdrawals do not count. The percentage is against what the account
+ * held AT THE START, the
  * money that made the move; left null when that was under $50, where a ratio means nothing
  * (a $3 account that made $200 is not "+6,600%" of anything useful).
  */
@@ -251,9 +252,11 @@ function upside(portfolio) {
   const av = ((series('allTime') ?? pnlSrc)?.accountValueHistory ?? [])
     .map(([t, v]) => [+t, parseFloat(v)]).filter(([t, v]) => t > 0 && Number.isFinite(v))
 
-  let low = pnl[0], best = 0, at = null
+  // From the START, not the lowest low ("do number 2", same as src/runup.js): the best all-time
+  // PnL got above where the history begins. A climb out of a hole is not upside on what was put in.
+  const low = pnl[0]
+  let best = 0, at = null
   for (const p of pnl) {
-    if (p[1] < low[1]) low = p
     const rise = p[1] - low[1]
     if (rise > best) { best = rise; at = { troughT: low[0], peakT: p[0] } }
   }
