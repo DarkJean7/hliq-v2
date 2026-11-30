@@ -1,0 +1,61 @@
+/* Market Replay (src/mktreplayview.js). Full screen on both shells, the Global Chat layer. */
+.rp-ov { position: fixed; inset: 0; z-index: 100055; background: var(--bg, #0b0d12); display: none; flex-direction: column; color: var(--fg, #e6e8ee); }
+.rp-head { flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: calc(12px + env(safe-area-inset-top)) 16px 12px; border-bottom: 1px solid var(--border, #222); }
+.rp-title { font-size: 17px; font-weight: 700; }
+.rp-head-r { display: flex; align-items: center; gap: 10px; }
+.rp-clock { font-size: 12.5px; color: var(--muted, #8b93a7); font-variant-numeric: tabular-nums; }
+.rp-x { background: none; border: none; color: var(--muted, #8b93a7); font-size: 26px; line-height: 1; cursor: pointer; padding: 0 4px; }
+.rp-body { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px calc(20px + env(safe-area-inset-bottom)); width: 100%; max-width: 1100px; margin: 0 auto; box-sizing: border-box; }
+.rp-center { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; color: var(--muted, #8b93a7); }
+.rp-spin { width: 28px; height: 28px; border-radius: 50%; border: 3px solid var(--border, #222); border-top-color: var(--accent, #00e5a0); animation: rpspin .8s linear infinite; }
+@keyframes rpspin { to { transform: rotate(360deg); } }
+.rp-lead { font-size: 14px; line-height: 1.5; color: var(--fg, #e6e8ee); margin: 0 0 16px; }
+.rp-lbl { font-size: 11px; font-weight: 700; color: var(--muted, #8b93a7); margin: 0 0 6px; text-transform: uppercase; letter-spacing: .03em; }
+.rp-dim { color: var(--muted, #8b93a7); font-size: 12px; font-weight: 400; text-transform: none; letter-spacing: 0; }
+.rp-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 14px; }
+.rp-chip { background: var(--panel-2, #151922); border: 1px solid var(--border, #222); color: var(--fg, #e6e8ee); border-radius: 999px; padding: 8px 14px; font-size: 14px; font-weight: 600; cursor: pointer; }
+.rp-chip.sm { padding: 6px 11px; font-size: 13px; }
+.rp-chip.on { border-color: var(--accent, #00e5a0); color: var(--accent, #00e5a0); background: rgba(0, 229, 160, .08); }
+.rp-in { width: 100%; box-sizing: border-box; background: var(--panel-2, #151922); border: 1px solid var(--border, #222); border-radius: 10px; padding: 10px 12px; font-size: 16px; color: var(--fg, #e6e8ee); outline: none; }
+.rp-coin-in { width: 110px; padding: 7px 12px; border-radius: 999px; }
+.rp-rules { margin: 4px 0 18px; padding-left: 18px; color: var(--muted, #8b93a7); font-size: 12.5px; line-height: 1.6; }
+.rp-err { color: var(--neg, #ff4d6d); font-size: 13px; margin-bottom: 12px; }
+.rp-go { width: 100%; background: var(--accent, #00e5a0); color: #000; border: none; border-radius: 12px; padding: 14px; font-size: 15px; font-weight: 800; cursor: pointer; }
+.rp-btn { background: var(--panel-2, #151922); border: 1px solid var(--border, #222); color: var(--fg, #e6e8ee); border-radius: 10px; padding: 9px 13px; font-size: 13.5px; font-weight: 600; cursor: pointer; }
+.rp-pp { font-size: 16px; min-width: 48px; }
+.rp-stats { display: flex; gap: 18px; flex-wrap: wrap; margin-bottom: 8px; }
+.rp-stats > div { display: flex; flex-direction: column; gap: 2px; }
+.rp-stats b { font-size: 16px; font-variant-numeric: tabular-nums; }
+.rp-stats small { font-size: 11.5px; font-weight: 600; }
+.rp-chart { height: 44vh; min-height: 240px; max-height: 480px; border: 1px solid var(--border, #222); border-radius: 12px; overflow: hidden; }
+.rp-chart-end { height: 34vh; min-height: 200px; margin: 12px 0; }
+.rp-ctl { display: flex; align-items: center; gap: 8px; margin: 10px 0 8px; }
+.rp-ctl .rp-speeds { display: flex; gap: 5px; flex: 1; flex-wrap: wrap; }
+.rp-bar { height: 3px; background: var(--border, #222); border-radius: 2px; overflow: hidden; margin-bottom: 12px; }
+.rp-bar > div { height: 100%; width: 0; background: var(--accent, #00e5a0); }
+.rp-cols { display: grid; grid-template-columns: 1fr; gap: 10px; }
+@media (min-width: 900px) { .rp-cols { grid-template-columns: 1fr 1fr; } }
+.rp-card { background: var(--panel-2, #151922); border: 1px solid var(--border, #222); border-radius: 12px; padding: 12px; }
+.rp-card .rp-chips { margin-bottom: 10px; }
+.rp-card .rp-in { background: var(--bg, #0b0d12); }
+.rp-row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+.rp-row2 label { display: block; min-width: 0; }
+.rp-long, .rp-short { border: none; border-radius: 10px; padding: 13px; font-size: 15px; font-weight: 800; cursor: pointer; color: #000; }
+.rp-long { background: #00e5a0; }
+.rp-short { background: #ff4d6d; }
+.rp-posline { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; font-size: 15px; margin-bottom: 8px; }
+.rp-kv { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13.5px; padding: 5px 0; font-variant-numeric: tabular-nums; }
+.rp-kv + .rp-kv { border-top: 1px solid var(--border, #222); }
+.rp-flat { padding: 6px 0 2px; font-size: 13px; }
+.rp-mini { background: none; border: 1px solid var(--border, #222); color: var(--muted, #8b93a7); border-radius: 6px; padding: 1px 8px; cursor: pointer; font-size: 14px; }
+.rp-closebtn { color: var(--neg, #ff4d6d); }
+.rp-pos { color: var(--pos, #00e5a0); }
+.rp-neg { color: var(--neg, #ff4d6d); }
+.rp-toast { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translateX(-50%); background: #1d2230; border: 1px solid var(--border2, #333); color: var(--fg, #e6e8ee); padding: 10px 16px; border-radius: 10px; font-size: 13.5px; z-index: 100056; max-width: calc(100vw - 32px); box-shadow: 0 8px 24px rgba(0, 0, 0, .4); }
+.rp-reveal { text-align: center; padding: 8px 0 14px; display: flex; flex-direction: column; gap: 4px; }
+.rp-day { font-size: 21px; font-weight: 800; }
+.rp-hours { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.rp-score { text-align: center; }
+.rp-big { font-size: 30px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.rp-big small { font-size: 15px; }
+.rp-note { margin-top: 8px; }
