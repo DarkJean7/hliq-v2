@@ -175,6 +175,8 @@ for (const [label, opts] of [['phone', { ...devices['iPhone 14 Pro'] }], ['deskt
   // "make the bot collapsed card also includes the date it started running that bot": the server's
   // `since`, or the curve's first point from a summary written before the field existed.
   t(`${label}: a collapsed card says when the bot started running`, await p.evaluate(() => [...document.querySelectorAll('.ag-card:not(.open) .ag-stats')].map(e => e.textContent.replace(/\s+/g, ' ')).every(x => /Running since\S/.test(x) && !x.includes('Running since—'))), true)
+  // "show the leverage on each bot card": the bot's own, on every card, open or not.
+  t(`${label}: every card shows the bot's leverage`, await p.evaluate(() => [...document.querySelectorAll('.ag-card .ag-stats')].every(e => /Leverage\d+×/.test(e.textContent.replace(/\s+/g, '')))), true)
   t(`${label}: …from the server's date when it has one`, await p.evaluate(() => document.querySelector('.ag-card[data-ag="momentum"] .ag-stats').textContent.replace(/\s+/g, ' ').match(/Running since(.*?\d{4})/)?.[1].includes('20')), true)
   t(`${label}: it fits, no sideways page scroll`, await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.querySelector('.ag-scroll').scrollWidth <= document.querySelector('.ag-scroll').clientWidth), true)
   if (SHOT) await p.screenshot({ path: `${SHOT}/agents-${label}.png` })

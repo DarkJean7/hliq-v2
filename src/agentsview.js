@@ -153,6 +153,7 @@ function cardHtml(a, hodl, rank) {
       ${kv(T('Exposure', 'Exposición'), `${usd(expo, 0)}${a.equity > 0 && expo > 0 ? ` <i class="ag-dim">${(expo / a.equity).toFixed(2)}×</i>` : ''}`)}
       ${kv(T('Margin used', 'Margen usado'), margin == null ? '—' : usd(margin))}
       ${kv(T('Free cash', 'Disponible'), Number.isFinite(a.cash) ? usd(a.cash) : '—')}
+      ${kv(T('Leverage', 'Apalancamiento'), Number.isFinite(a.lev) ? a.lev + '×' : '—')}
       ${kv(T('Open', 'Abiertas'), `${ps.length}/${a.max}`)}
       ${(() => { const s = Number.isFinite(a.since) ? a.since : a.curve?.[0]?.[0]; return kv(T('Running since', 'Activo desde'), Number.isFinite(s) ? esc(dday(s)) : '—') })()}
     </div>
