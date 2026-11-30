@@ -1,4 +1,4 @@
-// Market Replay's engine (src/mktreplay.js), exact: fixed candles in, fills and PnL out.
+// Infinite Forest's (was Market Replay) engine (src/mktreplay.js), exact: fixed candles in, fills and PnL out.
 //
 // Asked: "make it more like random, like picking a random day from the available candles …
 // i want it to be random each time … at the end display the selected day and starting/ending

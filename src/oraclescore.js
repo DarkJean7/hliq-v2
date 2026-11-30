@@ -31,9 +31,11 @@ export function pastOf(candles) { return pastSamples(candles['4h'], candles['1d'
 
 /**
  * Every horizon's reading: { [hours]: { score, sigma } | null }. `samples` may be passed in when
- * the caller keeps them between candles (pastOf); `setup` likewise.
+ * the caller keeps them between candles (pastOf); `setup` likewise. minCoverage: the logger keeps
+ * 90%. Infinite Forest replays a past day, which has no order book, so the book's 10% can never
+ * be there; it asks for 80%, the rest of the signals, and says so.
  */
-export function readingsFor({ candles, price, ratio = null, fundingPctHr = null, hours, samples = null, setup = undefined, now = Date.now() }) {
+export function readingsFor({ candles, price, ratio = null, fundingPctHr = null, hours, samples = null, setup = undefined, now = Date.now(), minCoverage = 0.9 }) {
   const c4 = candles?.['4h'], c1 = candles?.['1d']
   if (!(price > 0) || !c4?.length || !c1?.length) return {}
   const s = samples ?? pastOf(candles)
@@ -41,7 +43,7 @@ export function readingsFor({ candles, price, ratio = null, fundingPctHr = null,
   const out = {}
   for (const h of hours) {
     const o = outlookFor({ position: null, price, c4, c1, setup: su, ratio, fundingPctHr, hours: h, mult: learnedWeights(s, h), sigmaScale: coneScale(coneRecord(s, h), h) })
-    out[h] = (o.score?.coverage ?? 0) >= 0.9 && o.sigma > 0 ? { score: o.score.score, sigma: o.sigma } : null
+    out[h] = (o.score?.coverage ?? 0) >= minCoverage - 1e-9 && o.sigma > 0 ? { score: o.score.score, sigma: o.sigma } : null
   }
   return out
 }

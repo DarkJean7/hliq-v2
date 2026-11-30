@@ -1,9 +1,9 @@
-// Market Replay, driven through the real app on the phone shell (430×930).
+// Infinite Forest (was Market Replay), driven through the real app on the phone shell (430×930).
 //
 // Asked: "make it … random … picking a random day from the available candles … at the end display
 // the selected day and starting/ending hours". Hermetic: Hyperliquid is stubbed and answers any
 // candle window with made-up 5-minute bars, recording which window was asked for. Checks:
-//   - More → Market Replay opens it full screen;
+//   - More → Infinite Forest opens it full screen;
 //   - the window asked for is in the past (2–16 days back), five hours of lead-in before it;
 //   - during play nothing on screen says the date;
 //   - a long opens, Finish plays the rest, and the end reveals exactly the day and hours asked for;
@@ -29,10 +29,12 @@ const HL = {
 }
 const asks = []
 // A sine around 100: every window gets whole, valid bars, with dips for a grid to buy.
+const IV = { '15m': 900000, '1h': 3600000, '4h': 14400000, '1d': 86400000, '1w': 604800000 }
+const hist = []      // history the Bot Pit bots asked for: { interval, endTime }
 function candles(req) {
-  const out = []
-  for (let t = Math.ceil(req.startTime / 900000) * 900000; t <= req.endTime; t += 900000) {
-    const o = 100 + 3 * Math.sin(t / 3.6e6), c = 100 + 3 * Math.sin((t + 900000) / 3.6e6)
+  const out = [], ms = IV[req.interval] ?? 900000
+  for (let t = Math.ceil(req.startTime / ms) * ms; t <= req.endTime; t += ms) {
+    const o = 100 + 3 * Math.sin(t / 3.6e6), c = 100 + 3 * Math.sin((t + ms) / 3.6e6)
     out.push({ t, T: t + 299999, s: req.coin, i: '15m', o: String(o), c: String(c), h: String(Math.max(o, c) + 0.2), l: String(Math.min(o, c) - 0.2), v: '1', n: 1 })
   }
   return out
@@ -46,6 +48,7 @@ await ctx.route(HL_HOST, (route) => {
   try { b = JSON.parse(route.request().postData() || '{}') } catch {}
   if (b.type === 'candleSnapshot' && b.req?.interval === '15m') { asks.push({ ...b.req, at: Date.now() }); return route.fulfill({ status: 200, contentType: 'application/json', json: candles(b.req) }) }
   if (b.type === 'fundingHistory') return route.fulfill({ status: 200, contentType: 'application/json', json: [] })
+  if (b.type === 'candleSnapshot' && IV[b.req?.interval]) { hist.push({ interval: b.req.interval, endTime: b.req.endTime }); return route.fulfill({ status: 200, contentType: 'application/json', json: candles(b.req) }) }
   return route.fulfill({ status: 200, contentType: 'application/json', json: HL[b.type] ?? (b.type === 'candleSnapshot' ? [] : {}) })
 })
 await ctx.route(/\/api\//, r => r.fulfill({ status: 503, contentType: 'application/json', json: { ok: false } }))
@@ -59,9 +62,9 @@ await until('boot', () => p.evaluate(() => typeof window.__openMarketReplay === 
 await p.evaluate(() => document.querySelectorAll('#annModal, #langChooseModal, #onboardSheet').forEach(e => e.remove()))
 
 console.log('\n-- open from More --')
-const moreBtn = await p.evaluate(() => [...document.querySelectorAll('#mobMoreDrawer button')].some(b => /Market Replay/.test(b.textContent)))
-ok('More has a Market Replay button', moreBtn)
-await p.evaluate(() => [...document.querySelectorAll('#mobMoreDrawer button')].find(b => /Market Replay/.test(b.textContent)).click())
+const moreBtn = await p.evaluate(() => [...document.querySelectorAll('#mobMoreDrawer button')].some(b => /Infinite Forest/.test(b.textContent)))
+ok('More has an Infinite Forest button (renamed from Market Replay)', moreBtn)
+await p.evaluate(() => [...document.querySelectorAll('#mobMoreDrawer button')].find(b => /Infinite Forest/.test(b.textContent)).click())
 await until('setup', () => p.evaluate(() => !!document.querySelector('[data-rp="start"]')))
 const box = await p.evaluate(() => { const r = document.getElementById('replayOverlay').getBoundingClientRect(); return [r.width, r.height] })
 ok('it opens full screen', box[0] === 430 && box[1] === 930, box)
@@ -140,6 +143,16 @@ await p.selectOption('#rpBotSel', 'dca')
 await p.fill('#rpBots [data-bp="every"]', '1')
 await p.click('[data-rp="botstart"]')
 ok('two bots can run at once', await p.evaluate(() => document.querySelectorAll('[data-rp="botstop"]').length === 2))
+// A Bot Pit bot: "i would like to have the bots in the arena to be also usable".
+const pitStart = asks[asks.length - 1].startTime + 24 * 900000
+ok('the Bot Pit bots are in the list', await p.evaluate(() => [...document.querySelectorAll('#rpBotSel optgroup')].some(g => /Bot Pit/.test(g.label) && g.querySelector('option[value="pit:momentum"]'))))
+await p.selectOption('#rpBotSel', 'pit:oracle')
+ok('it says how this differs from live', await p.evaluate(() => /applied to HYPE alone/.test(document.getElementById('rpBots').innerText) && /without the order book/.test(document.getElementById('rpBots').innerText)))
+await p.click('[data-rp="botstart"]')
+await until('the oracle bot', () => p.evaluate(() => !!document.querySelector('[data-rp="botstop"][data-v="pit:oracle"]')))
+ok('a Bot Pit bot starts beside the others', await p.evaluate(() => !!document.querySelector('[data-rp="botstop"][data-v="pit:oracle"]')))
+const h = hist.filter(x => x.interval !== '15m')
+ok('its history is daily, hourly, 4h and weekly, and every request ends before the hidden start', ['1d', '1h', '4h', '1w'].every(iv => h.some(x => x.interval === iv)) && h.every(x => x.endTime < pitStart), h)
 await p.click('[data-rp="finish"]')
 await until('end', () => p.evaluate(() => !!document.querySelector('.rp-day')))
 const bt = await p.evaluate(() => document.getElementById('replayOverlay').innerText)

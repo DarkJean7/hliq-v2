@@ -1,5 +1,5 @@
 /**
- * Market Replay — bots that trade the replay. "allow me to use strategies and bots in this section".
+ * Infinite Forest (was Market Replay) — bots that trade the replay. "allow me to use strategies and bots in this section".
  *
  * The app's real bots (strategies/*.js) run on the server against Hyperliquid and cannot be pointed
  * at a past day. These are the same ideas, written for the replay book (src/mktreplay.js): each one

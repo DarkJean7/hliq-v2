@@ -63,6 +63,18 @@ function fill(keep, fresh, max, ctx) {
   return out
 }
 
+/**
+ * The markets an agent chooses from. Normally the 25 most traded (liquidUniverse), and too few of
+ * those means the data is missing. With ctx.only — Infinite Forest (src/mktreplayarena.js), where a
+ * run is one coin — the same rule is applied to that coin alone, if it has the 60 days of history
+ * the full universe requires. The live Bot Pit never sets it.
+ */
+export function universeOf(ctx) {
+  if (!ctx.only) return liquidUniverse(ctx.daily)
+  return (ctx.daily?.[ctx.only]?.length ?? 0) >= 60 ? [ctx.only] : []
+}
+const enough = (ctx, uni) => uni.length >= (ctx.only ? 1 : 10)
+
 /** Mean close of the last `n` daily candles. Null when the history does not reach. */
 export function smaOf(daily, n) {
   const c = daily ?? []
@@ -75,8 +87,8 @@ export function smaOf(daily, n) {
  * the last week still agrees with; keep while the 30-day holds 5% the right way.
  */
 function oneSided(ctx, bot, side) {
-  const uni = liquidUniverse(ctx.daily)
-  if (uni.length < 10) return null
+  const uni = universeOf(ctx)
+  if (!enough(ctx, uni)) return null
   const dir = side === 'long' ? 1 : -1
   const keep = []
   for (const h of ctx.held ?? []) {
@@ -118,8 +130,8 @@ export const AGENTS = [
     blurb: ['Rides the strongest 30-day trends among the 25 most traded markets: long the 2 best (+10% or more), short the 2 worst (−10% or less). Re-checked daily; a position is kept while it stays in the top 5 of its side. 12% stop.',
             'Sigue las tendencias de 30 días más fuertes entre los 25 mercados más operados: largo en los 2 mejores (+10% o más), corto en los 2 peores (−10% o menos). Revisa a diario; mantiene mientras siga entre los 5 primeros de su lado. Stop 12%.'],
     decide(ctx) {
-      const uni = liquidUniverse(ctx.daily)
-      if (uni.length < 10) return null
+      const uni = universeOf(ctx)
+      if (!enough(ctx, uni)) return null
       const rows = uni.map(coin => ({ coin, r: retOver(ctx.daily[coin], 30) })).filter(x => x.r != null).sort((a, b) => b.r - a.r)
       const top5 = new Set(rows.slice(0, 5).filter(x => x.r > 0).map(x => x.coin)), bot5 = new Set(rows.slice(-5).filter(x => x.r < 0).map(x => x.coin))
       const r30 = Object.fromEntries(rows.map(x => [x.coin, x.r]))
@@ -134,8 +146,8 @@ export const AGENTS = [
     blurb: ['Buys the sharpest 7-day drops (−12% or worse) among the 25 most traded markets, betting on a bounce. Sells when the week turns positive or after 5 days. 12% stop.',
             'Compra las caídas de 7 días más fuertes (−12% o peor) entre los 25 mercados más operados, apostando a un rebote. Vende cuando la semana vuelve a positivo o a los 5 días. Stop 12%.'],
     decide(ctx) {
-      const uni = liquidUniverse(ctx.daily)
-      if (uni.length < 10) return null
+      const uni = universeOf(ctx)
+      if (!enough(ctx, uni)) return null
       const keep = []
       for (const h of ctx.held ?? []) {
         const r = retOver(ctx.daily[h.coin], 7)
@@ -153,9 +165,9 @@ export const AGENTS = [
     blurb: ['Bets against the crowded side and collects the funding: shorts where longs pay 0.005%/h or more, longs where shorts pay 0.003%/h or more, among the 25 most traded markets. Kept while the crowd is still paying. 10% stop.',
             'Apuesta contra el lado saturado y cobra el funding: corto donde los largos pagan 0,005%/h o más, largo donde los cortos pagan 0,003%/h o más, entre los 25 mercados más operados. Mantiene mientras sigan pagando. Stop 10%.'],
     decide(ctx) {
-      const uni = liquidUniverse(ctx.daily)
+      const uni = universeOf(ctx)
       const F = ctx.funding ?? {}
-      if (uni.length < 10 || !Object.keys(F).length) return null
+      if (!enough(ctx, uni) || !Object.keys(F).length) return null
       const keep = []
       for (const h of ctx.held ?? []) {
         const f = F[h.coin]
@@ -208,8 +220,8 @@ export const AGENTS = [
     blurb: ['Buys a close at a new 20-day high and sells one at a new 20-day low, among the 25 most traded markets. Out when the price crosses back over its 10-day average, or after 10 days. 8% stop.',
             'Compra un cierre en un nuevo máximo de 20 días y vende uno en un nuevo mínimo de 20 días, entre los 25 mercados más operados. Sale cuando el precio cruza de vuelta su media de 10 días, o a los 10 días. Stop 8%.'],
     decide(ctx) {
-      const uni = liquidUniverse(ctx.daily)
-      if (uni.length < 10) return null
+      const uni = universeOf(ctx)
+      if (!enough(ctx, uni)) return null
       const keep = []
       for (const h of ctx.held ?? []) {
         const c = ctx.daily[h.coin], ma = smaOf(c, 10), last = c?.at(-1)?.c

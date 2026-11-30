@@ -1,7 +1,8 @@
 /**
- * Market Replay — the screen. Pick a coin and a length; the day is random and stays hidden until
+ * Infinite Forest (was "Market Replay": "market replay sounds kinda weird, can we change the name?")
+ * — the screen. Pick a coin and a length; the day is random and stays hidden until
  * the end (src/mktreplay.js has the why and the rules). Then you trade it at speed, by hand or
- * with bots (src/mktreplaybots.js), and the end reveals which day and hours it was, with a
+ * with bots (src/mktreplaybots.js, and the Bot Pit's own via src/mktreplayarena.js), and the end reveals which day and hours it was, with a
  * scorecard, the run's history and your trades on the chart.
  *
  * Full screen on both shells (opened by window.__openMarketReplay from More / the sidebar), like
@@ -19,6 +20,7 @@ import { infoClient } from './api.js'
 import { fmtPrice, fmtUSD } from './format.js'
 import { pickWindow, toBars, barPath, createBook, scorecard, START_CASH, BAR_MS, POOL_DAYS, maxLevIn, levChoices } from './mktreplay.js'
 import { BOTS, readParams, heldBy } from './mktreplaybots.js'
+import { ARENA, arenaById, arenaTag, needsOracle, makeArenaBot, load as loadArena, loadOracle } from './mktreplayarena.js'
 
 const T = (en, es) => (window._T ? window._T(en, es) : en)
 const L = (pair) => T(pair[0], pair[1])
@@ -89,7 +91,7 @@ function header(title, right = '') {
 function renderSetup(err = '') {
   stop(); destroyChart(); run = null
   const custom = !COINS.includes(setup.coin)
-  ov.innerHTML = header(T('Market Replay', 'Repetición de mercado')) + `
+  ov.innerHTML = header(T('Infinite Forest', 'Bosque Infinito')) + `
     <div class="rp-body rp-setup">
       <p class="rp-lead">${T('Trade a stretch of the real market from the past, at speed, with a practice $1,000, by hand or with bots. The day is picked at random and kept hidden until the end, so what you remember about recent days cannot help you.',
         'Opera un tramo real del mercado pasado, acelerado, con $1,000 de práctica, a mano o con bots. El día se elige al azar y se oculta hasta el final, para que lo que recuerdes de los últimos días no te ayude.')}</p>
@@ -102,7 +104,7 @@ function renderSetup(err = '') {
         <li>${T(`A random start, any hour, from the last ~${POOL_DAYS} days. Never the last 2 days.`, `Un inicio al azar, a cualquier hora, de los últimos ~${POOL_DAYS} días. Nunca los últimos 2 días.`)}</li>
         <li>${T('15-minute candles, with 6 hours of chart before the start to read.', 'Velas de 15 minutos, con 6 horas de gráfico antes del inicio para leer.')}</li>
         <li>${T('Leverage up to what Hyperliquid allows on that coin. Real fees and funding. Stops count before targets when a candle touches both: the replay never flatters you.', 'Apalancamiento hasta lo que Hyperliquid permite en esa moneda. Comisiones y funding reales. Si una vela toca stop y objetivo, cuenta el stop: la repetición nunca te favorece.')}</li>
-        <li>${T('Bots: Grid, DCA, Momentum, Dip buyer, Breakout and Trailing stop, beside your own trades.', 'Bots: Grid, DCA, Momentum, Compra caídas, Ruptura y Stop dinámico, junto a tus operaciones.')}</li>
+        <li>${T('Bots beside your own trades: the Bot Pit\'s (Oracle, Momentum, Bear…) on their own rules, and strategies you set: Grid, DCA, EMA cross, RSI dips, Breakout, Trailing stop.', 'Bots junto a tus operaciones: los del Bot Pit (Oracle, Momentum, Bear…) con sus propias reglas, y estrategias que ajustas: Grid, DCA, cruce EMA, caídas RSI, Ruptura, Stop dinámico.')}</li>
         <li>${T('Nothing here touches your real or paper accounts.', 'Nada aquí toca tus cuentas reales ni de papel.')}</li>
       </ul>
       ${err ? `<div class="rp-err">${esc(err)}</div>` : ''}
@@ -116,7 +118,7 @@ async function start() {
   if (typed) setup.coin = typed
   saveSetup()
   const coin = setup.coin, lenMs = setup.h * 3600_000
-  ov.innerHTML = header(T('Market Replay', 'Repetición de mercado')) + `<div class="rp-body rp-center"><div class="rp-spin"></div><div>${T('Picking a random day…', 'Eligiendo un día al azar…')}</div></div>`
+  ov.innerHTML = header(T('Infinite Forest', 'Bosque Infinito')) + `<div class="rp-body rp-center"><div class="rp-spin"></div><div>${T('Picking a random day…', 'Eligiendo un día al azar…')}</div></div>`
   let maxLev
   try { maxLev = await maxLevOf(coin) }
   catch (e) { return renderSetup(T(`Could not read Hyperliquid's market list: ${e.message}`, `No se pudo leer la lista de mercados de Hyperliquid: ${e.message}`)) }
@@ -151,6 +153,7 @@ async function start() {
     coin, win, lead, play, book, i: 0, step: 0, path: null, live: null, playing: false, done: false, funding, lenMs, toast: null,
     closes: lead.map(x => x.c), highs: lead.map(x => x.h), lows: lead.map(x => x.l),
     bots: [],                    // running: { def, inst, params }
+    arena: null,                 // the Bot Pit bots' history from before the start, loaded on first use
     keys: {},                    // what each card was last drawn from, so typing is not wiped
   }
   renderPlay()
@@ -245,7 +248,14 @@ function drawMarkers() {
   })).sort((a, c) => a.time - c.time))
 }
 
-const botName = (id) => { const d = BOTS.find(x => x.id === id); return d ? L(d.name) : id }
+const botName = (id) => {
+  if (String(id).startsWith('pit:')) return arenaById(id.slice(4))?.name ?? id
+  const d = BOTS.find(x => x.id === id); return d ? L(d.name) : id
+}
+// A Bot Pit bot in the Bots card: no settings to choose, its own rule and numbers.
+const pitDef = (a) => ({ id: arenaTag(a.id), name: [a.name, a.name], what: a.blurb, params: [], pit: a })
+const defOf = (id) => String(id).startsWith('pit:') ? (arenaById(id.slice(4)) ? pitDef(arenaById(id.slice(4))) : null) : BOTS.find(x => x.id === id) ?? null
+const every = (ms) => ms >= 864e5 ? T('once a day', 'una vez al día') : ms >= 3600e3 * 2 ? T(`every ${ms / 3600e3}h`, `cada ${ms / 3600e3} h`) : T('every hour', 'cada hora')
 const kindName = (k) => ({
   market: T('market', 'mercado'), close: T('close', 'cierre'), limit: T('limit', 'límite'),
   stop: T('stop loss', 'stop loss'), target: T('take profit', 'toma de ganancia'), liquidation: T('LIQUIDATION', 'LIQUIDACIÓN'),
@@ -304,20 +314,30 @@ function paint() {
 // ─── BOTS ─────────────────────────────────────────────────────────────────────
 function paintBots() {
   const r = run
-  const def = BOTS.find(x => x.id === setup.bot) ?? BOTS[0]
+  const def = defOf(setup.bot) ?? BOTS[0]
   const saved = setup.botParams?.[def.id] ?? {}
+  const pitNote = def.pit ? `<div class="rp-dim rp-botwhat">${T(`${def.pit.lev}× · up to ${def.pit.max} positions live, one here · looks ${every(def.pit.every)}. Live it picks among the 25 most-traded markets; here its rule is applied to ${esc(r.coin)} alone${needsOracle(def.pit.id) ? ', and the Oracle\'s score is read without the order book, which a past day does not have' : ''}.`,
+      `${def.pit.lev}× · hasta ${def.pit.max} posiciones en vivo, una aquí · revisa ${every(def.pit.every)}. En vivo elige entre los 25 mercados más operados; aquí su regla se aplica solo a ${esc(r.coin)}${needsOracle(def.pit.id) ? ', y la puntuación del Oráculo se lee sin el libro de órdenes, que un día pasado no tiene' : ''}.`)}</div>` : ''
   card('rpBots', [def.id, r.bots.map(x => x.def.id).join(','), r.book.liquidated, r.done].join('|'), () => `
     <div class="rp-lbl">${T('Bots', 'Bots')}</div>
-    ${r.bots.map(x => `<div class="rp-kv"><span>🤖 <b>${esc(L(x.def.name))}</b> <span class="rp-dim">${esc(paramLine(x.def, x.params))}</span></span><span class="rp-botr"><span id="rpBotPnl-${x.def.id}"></span><button class="rp-mini" data-rp="botstop" data-v="${x.def.id}">${T('Stop', 'Parar')}</button></span></div>`).join('')}
+    ${r.bots.map(x => `<div class="rp-kv"><span>🤖 <b>${esc(L(x.def.name))}</b> <span class="rp-dim">${esc(x.def.pit ? `${x.def.pit.lev}× · ${T('Bot Pit', 'Bot Pit')}` : paramLine(x.def, x.params))}</span>${x.def.pit ? `<span class="rp-dim rp-botwhy" id="rpBotWhy-${x.def.id.replace(':', '-')}"></span>` : ''}</span><span class="rp-botr"><span id="rpBotPnl-${x.def.id.replace(':', '-')}"></span><button class="rp-mini" data-rp="botstop" data-v="${x.def.id}">${T('Stop', 'Parar')}</button></span></div>`).join('')}
     <div class="rp-botpick">
-      <select id="rpBotSel" class="rp-in">${BOTS.map(x => `<option value="${x.id}"${x.id === def.id ? ' selected' : ''}>${esc(L(x.name))}</option>`).join('')}</select>
+      <select id="rpBotSel" class="rp-in">
+        <optgroup label="${T('Bot Pit bots', 'Bots del Bot Pit')}">${ARENA.map(a => `<option value="${arenaTag(a.id)}"${arenaTag(a.id) === def.id ? ' selected' : ''}>${esc(a.name)}</option>`).join('')}</optgroup>
+        <optgroup label="${T('Strategies', 'Estrategias')}">${BOTS.map(x => `<option value="${x.id}"${x.id === def.id ? ' selected' : ''}>${esc(L(x.name))}</option>`).join('')}</optgroup>
+      </select>
     </div>
-    <div class="rp-dim rp-botwhat">${esc(L(def.what))}</div>
-    <div class="rp-botparams">${def.params.map(q => `<label><span class="rp-lbl">${esc(L(q.label))}</span><input class="rp-in" data-bp="${q.k}" inputmode="decimal" value="${saved[q.k] ?? q.def}"></label>`).join('')}</div>
+    <div class="rp-dim rp-botwhat">${esc(L(def.what))}</div>${pitNote}
+    <div class="rp-botparams"${def.params.length ? '' : ' hidden'}>${def.params.map(q => `<label><span class="rp-lbl">${esc(L(q.label))}</span><input class="rp-in" data-bp="${q.k}" inputmode="decimal" value="${saved[q.k] ?? q.def}"></label>`).join('')}</div>
     <button class="rp-btn rp-botgo" data-rp="botstart"${r.bots.some(x => x.def.id === def.id) || r.book.liquidated ? ' disabled' : ''}>${r.bots.some(x => x.def.id === def.id) ? T('Running', 'En marcha') : T('Start bot', 'Iniciar bot')}</button>`)
-  // What each running bot holds, live.
+  // What each running bot holds, live, and why a Bot Pit bot last acted.
   for (const x of r.bots) {
-    const s = ov.querySelector('#rpBotPnl-' + x.def.id)
+    if (x.def.pit) {
+      const w = ov.querySelector('#rpBotWhy-' + x.def.id.replace(':', '-'))
+      const j = x.inst.journal?.at(-1)
+      if (w) w.textContent = j ? ' · ' + j.why : ''
+    }
+    const s = ov.querySelector('#rpBotPnl-' + x.def.id.replace(':', '-'))
     if (!s) continue
     const h = heldBy(r.book, x.def.id)
     s.textContent = h ? `${h > 0 ? 'L' : 'S'} $${fmtUSD(Math.abs(h) * r.book.px, 0)}` : x.def.id === 'trail' ? '' : T('flat', 'plano')
@@ -326,10 +346,11 @@ function paintBots() {
 }
 const paramLine = (def, p) => def.params.map(q => `${L(q.label).split(' ')[0]} ${p[q.k]}`).join(' · ')
 
-function startBot() {
+async function startBot() {
   const r = run
-  const def = BOTS.find(x => x.id === setup.bot)
+  const def = defOf(setup.bot)
   if (!def || r.bots.some(x => x.def.id === def.id)) return
+  if (def.pit) return startPit(def)
   const raw = {}
   ov.querySelectorAll('#rpBots [data-bp]').forEach(i => { raw[i.dataset.bp] = i.value })
   const params = readParams(def, raw)
@@ -342,6 +363,41 @@ function startBot() {
   toast(T(`${L(def.name)} started`, `${L(def.name)} iniciado`))
   paint()
 }
+/**
+ * A Bot Pit bot needs the coin's history from before the start (src/mktreplayarena.js load): daily
+ * and hourly for all of them, 4h and weekly too for the Oracle's two. Once per run.
+ */
+async function startPit(def) {
+  const r = run
+  if (r.loadingPit) return
+  r.loadingPit = true
+  const was = r.playing
+  if (was) pause()
+  toast(T(`Loading ${def.pit.name}'s history…`, `Cargando el historial de ${def.pit.name}…`))
+  const get = (interval, startTime, endTime) => infoClient.candleSnapshot({ coin: r.coin, interval, startTime, endTime })
+  try {
+    if (!r.arena) r.arena = await loadArena({ start: r.win.start, get, funding: (startTime, endTime) => infoClient.fundingHistory({ coin: r.coin, startTime, endTime }) })
+    if (needsOracle(def.pit.id)) await loadOracle(r.arena, { start: r.win.start, get })
+  } catch (e) {
+    r.loadingPit = false
+    return toast(T(`Could not load its history: ${e.message}`, `No se pudo cargar su historial: ${e.message}`))
+  }
+  r.loadingPit = false
+  if (run !== r || r.done || r.bots.some(x => x.def.id === def.id)) return
+  const inst = makeArenaBot(def.pit, () => ({
+    coin: r.coin, data: r.arena, barMs: BAR_MS,
+    // What has happened by now: the closed bars, and the one forming.
+    played: () => [...r.play.slice(0, r.i), ...(r.step && r.live ? [{ ...r.live }] : [])],
+    rates: [...r.arena.fundingBefore, ...(r.funding ?? [])],
+  }))
+  r.bots.push({ def, inst, params: {} })
+  inst.start({ book: r.book })
+  drainMsgs()
+  toast(T(`${def.pit.name} started`, `${def.pit.name} iniciado`))
+  paint()
+  if (was) play()
+}
+
 function stopBot(id) {
   const r = run
   const x = r.bots.find(b => b.def.id === id)
@@ -392,6 +448,7 @@ function drainMsgs() {
     else if (m.kind === 'sl') toast(T(`Stop loss hit at ${fmtPrice(m.px)}`, `Stop loss ejecutado en ${fmtPrice(m.px)}`))
     else if (m.kind === 'tp') toast(T(`Take profit hit at ${fmtPrice(m.px)}`, `Toma de ganancia en ${fmtPrice(m.px)}`))
     else if (m.kind === 'limit' && !m.tag) toast(T(`Limit filled at ${fmtPrice(m.px)}`, `Límite ejecutado en ${fmtPrice(m.px)}`))
+    else if (m.kind === 'botstop') toast(T(`${botName(m.tag)}: stop hit at ${fmtPrice(m.px)}`, `${botName(m.tag)}: stop en ${fmtPrice(m.px)}`))
     else if (m.kind === 'limit-refused') toast(T('Limit reached, but not enough margin: cancelled', 'Límite alcanzado sin margen suficiente: cancelado'))
   }
 }
@@ -464,7 +521,7 @@ function order(side) {
 }
 
 function onChange(e) {
-  if (e.target.id === 'rpBotSel' && run) { setup.bot = e.target.value; saveSetup(); paint() }
+  if (e.target.id === 'rpBotSel' && run) { setup.bot = e.target.value; saveSetup(); run.keys.rpBots = null; paint() }
 }
 
 function onClick(e) {

@@ -13286,7 +13286,7 @@ window.__openAgents = function() {
   window.__mobMoreTab('agents')
 }
 
-// Market Replay: its own module, loaded the first time it is opened (src/mktreplayview.js).
+// Infinite Forest (was Market Replay): its own module, loaded the first time it is opened (src/mktreplayview.js).
 window.__openMarketReplay = () => import('./mktreplayview.js').then(m => m.openReplay())
 
 window.__openChat = function() {

@@ -1,5 +1,5 @@
 /**
- * Market Replay — the engine. A throwaway $1,000 perp account trading a stretch of PAST candles.
+ * Infinite Forest (was Market Replay) — the engine. A throwaway $1,000 perp account trading a stretch of PAST candles.
  *
  * Asked: "make it not the last candles of the selected asset … picking a random day from the
  * available candles. because if i pick btc and i already know it went down in the last 24 hours
@@ -99,6 +99,7 @@ export function createBook({ cash = START_CASH, maxLev = 20, funding = [] } = {}
     sz: 0, entry: 0, lev: Math.min(5, maxLev),
     tp: null, sl: null,
     orders: [],          // resting limits: { oid, side: 1|-1, px, usd }
+    stops: [],           // a bot's own stops: { sid, tag, side, trigger, sz } — market exits at trigger
     fills: [],           // { t, side, sz, px, fee, kind, pnl }
     closed: [],          // realized pnl per reducing fill
     fees: 0, funding: 0,
@@ -178,7 +179,17 @@ export function createBook({ cash = START_CASH, maxLev = 20, funding = [] } = {}
     return { order: o }
   }
   b.cancel = (oid) => { b.orders = b.orders.filter(o => o.oid !== oid) }
-  b.cancelTag = (tag) => { b.orders = b.orders.filter(o => o.tag !== tag) }
+  b.cancelTag = (tag) => { b.orders = b.orders.filter(o => o.tag !== tag); b.stops = b.stops.filter(o => o.tag !== tag) }
+  /**
+   * A bot's stop on what IT holds: a market exit of `sz` when the path reaches `trigger`. Separate
+   * from the position's SL, which is yours: a Bot Pit bot carries its own stop, as it does live.
+   */
+  b.stopOrder = (side, trigger, sz, tag) => {
+    if (!(trigger > 0) || !(sz > 0)) return null
+    const o = { sid: nextOid++, tag, side, trigger, sz }
+    b.stops.push(o)
+    return o
+  }
   b.setLev = (x) => { b.lev = Math.max(1, Math.min(b.maxLev, Math.round(+x) || 1)) }
   /** Take-profit / stop-loss for the open position; null clears. A wrong-side level is refused. */
   b.setTpSl = ({ tp, sl } = {}) => {
@@ -200,6 +211,7 @@ export function createBook({ cash = START_CASH, maxLev = 20, funding = [] } = {}
     b.sz = 0; b.entry = 0; b.tp = null; b.sl = null
     b.cash = Math.max(0, b.cash - sz * px * mmf)   // the maintenance margin is gone
     b.orders = []
+    b.stops = []
     b.liquidated = b.cash < 1
     b.msgs.push({ kind: 'liq', px })
   }
@@ -224,9 +236,10 @@ export function createBook({ cash = START_CASH, maxLev = 20, funding = [] } = {}
       if (b.tp != null && crossed(from, px, b.tp)) events.push({ at: b.tp, k: 'tp' })
     }
     for (const o of b.orders) if (crossed(from, px, o.px)) events.push({ at: o.px, k: 'lim', o })
+    for (const o of b.stops) if (crossed(from, px, o.trigger)) events.push({ at: o.trigger, k: 'bstop', o })
     // Nearest to where the price started goes first; a tie is resolved against you
     // (liquidation, then the stop, then the target).
-    const rank = { liq: 0, sl: 1, tp: 2, lim: 3 }
+    const rank = { liq: 0, sl: 1, bstop: 1, tp: 2, lim: 3 }
     events.sort((a, c) => Math.abs(a.at - from) - Math.abs(c.at - from) || rank[a.k] - rank[c.k])
     for (const e of events) {
       if (b.liquidated) break
@@ -238,6 +251,14 @@ export function createBook({ cash = START_CASH, maxLev = 20, funding = [] } = {}
         const side = -Math.sign(b.sz)
         fill(side, Math.abs(b.sz), lvl * (1 + side * SLIP), TAKER, e.k === 'sl' ? 'stop' : 'target')
         b.msgs.push({ kind: e.k, px: lvl })
+      } else if (e.k === 'bstop') {
+        if (!b.stops.includes(e.o)) continue
+        b.stops = b.stops.filter(o => o !== e.o)
+        // Reduce only: never more than is open, and only against it.
+        if (!b.sz || Math.sign(b.sz) === e.o.side) continue
+        const sz = Math.min(e.o.sz, Math.abs(b.sz))
+        fill(e.o.side, sz, e.o.trigger * (1 + e.o.side * SLIP), TAKER, 'stop', e.o.tag)
+        b.msgs.push({ kind: 'botstop', px: e.o.trigger, tag: e.o.tag })
       } else if (b.orders.includes(e.o)) {
         b.orders = b.orders.filter(o => o !== e.o)
         b.px = e.o.px
