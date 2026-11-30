@@ -34,18 +34,40 @@ export const MAKER = 0.00015
 export const SLIP = 0.0005
 export const START_CASH = 1000
 const DAY = 86_400_000
+export const BAR_MS = 900_000     // 15-minute candles
+export const POOL_DAYS = 50       // Hyperliquid keeps ~52 days of them
 
 /**
- * A random window out of the candles Hyperliquid still keeps (5-minute bars go back ~17 days).
+ * A random window out of the candles Hyperliquid still keeps. It keeps the last 5,000 of each
+ * size: 5-minute bars reach ~17 days back, 15-minute bars ~52, hourly ~200. "make the random
+ * pool go further back than 2 weeks": the replay uses 15-minute bars, so the pool is 2 to 50
+ * days back. Hourly would reach further but is too coarse to trade a session on.
  * Never the last `skipMs` (two days): the point is a stretch you have not just watched.
- * The start is any 5-minute mark, so it is not always midnight. rnd is injectable for tests.
+ * The start is any 15-minute mark, so it is not always midnight. rnd is injectable for tests.
  */
-export function pickWindow({ now = Date.now(), lenMs, backMs = 16 * DAY, skipMs = 2 * DAY, stepMs = 300_000, rnd = Math.random } = {}) {
+export function pickWindow({ now = Date.now(), lenMs, backMs = POOL_DAYS * DAY, skipMs = 2 * DAY, stepMs = BAR_MS, rnd = Math.random } = {}) {
   const latest = now - skipMs - lenMs
   const earliest = now - backMs
   if (!(latest > earliest)) return null
   const start = Math.floor((earliest + rnd() * (latest - earliest)) / stepMs) * stepMs
   return { start, end: start + lenMs }
+}
+
+/**
+ * A coin's maximum leverage in Hyperliquid's market list (info.meta()), or null when it is not a
+ * listed, live perp. "fix the max leverage, its allowing more than what is supposed for the
+ * selected asset": it came from the paper account's asset map, which is empty until the app has
+ * loaded markets, and then fell back to 50× for every coin.
+ */
+export function maxLevIn(meta, coin) {
+  const u = (meta?.universe ?? []).find(x => x.name === coin && !x.isDelisted)
+  const m = Number(u?.maxLeverage)
+  return u && m > 0 ? m : null
+}
+const LEV_STEPS = [1, 2, 3, 5, 10, 20, 25, 40, 50]
+/** The leverage choices for a market: the usual steps under its maximum, and the maximum itself. */
+export function levChoices(max) {
+  return [...new Set([...LEV_STEPS.filter(x => x < max), max])].sort((a, b) => a - b)
 }
 
 /** Hyperliquid candle rows → numbers, oldest first, bad rows dropped. */
@@ -100,7 +122,7 @@ export function createBook({ cash = START_CASH, maxLev = 20, funding = [] } = {}
   }
 
   // One fill against the net position: adds average the entry, reductions realize.
-  function fill(side, sz, px, feeRate, kind) {
+  function fill(side, sz, px, feeRate, kind, tag = null) {
     if (!(sz > 0) || !(px > 0)) return null
     const signed = side * sz
     const fee = sz * px * feeRate
@@ -121,7 +143,7 @@ export function createBook({ cash = START_CASH, maxLev = 20, funding = [] } = {}
     b.cash -= fee
     b.fees += fee
     if (!b.sz) { b.tp = null; b.sl = null }
-    const f = { t: b.t, side, sz, px, fee, kind, pnl }
+    const f = { t: b.t, side, sz, px, fee, kind, pnl, tag, oid: null }
     b.fills.push(f)
     return f
   }
@@ -137,25 +159,26 @@ export function createBook({ cash = START_CASH, maxLev = 20, funding = [] } = {}
     return { sz }
   }
 
-  b.market = (side, usd) => {
+  b.market = (side, usd, tag = null) => {
     const r = sizeFor(side, usd, b.px)
     if (r.error) return r
-    return { fill: fill(side, r.sz, b.px * (1 + side * SLIP), TAKER, 'market') }
+    return { fill: fill(side, r.sz, b.px * (1 + side * SLIP), TAKER, 'market', tag) }
   }
-  b.close = () => {
+  b.close = (tag = null) => {
     if (!b.sz) return { error: 'flat' }
     const side = -Math.sign(b.sz)
-    return { fill: fill(side, Math.abs(b.sz), b.px * (1 + side * SLIP), TAKER, 'close') }
+    return { fill: fill(side, Math.abs(b.sz), b.px * (1 + side * SLIP), TAKER, 'close', tag) }
   }
   /** A limit on the wrong side of the price would fill at once: that is a market order. */
-  b.limit = (side, px, usd) => {
+  b.limit = (side, px, usd, tag = null) => {
     if (!(px > 0) || !(usd > 0)) return { error: 'size' }
-    if (side > 0 ? px >= b.px : px <= b.px) return b.market(side, usd)
-    const o = { oid: nextOid++, side, px, usd }
+    if (side > 0 ? px >= b.px : px <= b.px) return b.market(side, usd, tag)
+    const o = { oid: nextOid++, side, px, usd, tag }
     b.orders.push(o)
     return { order: o }
   }
   b.cancel = (oid) => { b.orders = b.orders.filter(o => o.oid !== oid) }
+  b.cancelTag = (tag) => { b.orders = b.orders.filter(o => o.tag !== tag) }
   b.setLev = (x) => { b.lev = Math.max(1, Math.min(b.maxLev, Math.round(+x) || 1)) }
   /** Take-profit / stop-loss for the open position; null clears. A wrong-side level is refused. */
   b.setTpSl = ({ tp, sl } = {}) => {
@@ -220,7 +243,7 @@ export function createBook({ cash = START_CASH, maxLev = 20, funding = [] } = {}
         b.px = e.o.px
         const r = sizeFor(e.o.side, e.o.usd, e.o.px)
         if (r.error) b.msgs.push({ kind: 'limit-refused', px: e.o.px })
-        else { fill(e.o.side, r.sz, e.o.px, MAKER, 'limit'); b.msgs.push({ kind: 'limit', px: e.o.px }) }
+        else { const fl = fill(e.o.side, r.sz, e.o.px, MAKER, 'limit', e.o.tag); fl.oid = e.o.oid; b.msgs.push({ kind: 'limit', px: e.o.px, tag: e.o.tag }) }
       }
     }
     b.px = px

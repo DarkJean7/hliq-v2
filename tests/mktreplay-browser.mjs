@@ -7,7 +7,9 @@
 //   - the window asked for is in the past (2–16 days back), five hours of lead-in before it;
 //   - during play nothing on screen says the date;
 //   - a long opens, Finish plays the rest, and the end reveals exactly the day and hours asked for;
-//   - two runs ask for different windows.
+//   - two runs ask for different windows;
+//   - leverage stops at the coin's maximum (HYPE 10× here), not 50×;
+//   - a bot started on the run trades it, and the run's history shows whose trades they were.
 // Run:  npm run test:browser   (expects a dev server; --port=NNNN)
 import { chromium } from 'playwright'
 
@@ -19,19 +21,19 @@ const until = async (label, fn, ms = 25000) => {
   const t0 = Date.now()
   for (;;) { try { if (await fn()) return true } catch {} if (Date.now() - t0 > ms) { console.log('  (timed out waiting for ' + label + ')'); return false } await new Promise(r => setTimeout(r, 150)) }
 }
-const UNIVERSE = [{ name: 'BTC', szDecimals: 5, maxLeverage: 40 }]
+const UNIVERSE = [{ name: 'BTC', szDecimals: 5, maxLeverage: 40 }, { name: 'HYPE', szDecimals: 2, maxLeverage: 10 }]
 const HL = {
   allMids: { BTC: '100' }, meta: { universe: UNIVERSE }, spotMeta: { tokens: [], universe: [] }, perpDexs: [null], allPerpMetas: [{ universe: UNIVERSE }],
   metaAndAssetCtxs: [{ universe: UNIVERSE }, [{ funding: '0', openInterest: '0', prevDayPx: '100', dayNtlVlm: '0', premium: '0', oraclePx: '100', markPx: '100', midPx: '100', impactPxs: ['100', '100'] }]],
   outcomeMeta: {}, clearinghouseState: { assetPositions: [], marginSummary: { accountValue: '0' } },
 }
 const asks = []
-// A gentle sine around 100: every window gets whole, valid bars.
+// A sine around 100: every window gets whole, valid bars, with dips for a grid to buy.
 function candles(req) {
   const out = []
-  for (let t = Math.ceil(req.startTime / 300000) * 300000; t <= req.endTime; t += 300000) {
-    const o = 100 + 3 * Math.sin(t / 3.6e6), c = 100 + 3 * Math.sin((t + 300000) / 3.6e6)
-    out.push({ t, T: t + 299999, s: req.coin, i: '5m', o: String(o), c: String(c), h: String(Math.max(o, c) + 0.2), l: String(Math.min(o, c) - 0.2), v: '1', n: 1 })
+  for (let t = Math.ceil(req.startTime / 900000) * 900000; t <= req.endTime; t += 900000) {
+    const o = 100 + 3 * Math.sin(t / 3.6e6), c = 100 + 3 * Math.sin((t + 900000) / 3.6e6)
+    out.push({ t, T: t + 299999, s: req.coin, i: '15m', o: String(o), c: String(c), h: String(Math.max(o, c) + 0.2), l: String(Math.min(o, c) - 0.2), v: '1', n: 1 })
   }
   return out
 }
@@ -42,7 +44,7 @@ try { await ctx.routeWebSocket(/hyperliquid/i, ws => ws.close()) } catch {}
 await ctx.route(HL_HOST, (route) => {
   let b = {}
   try { b = JSON.parse(route.request().postData() || '{}') } catch {}
-  if (b.type === 'candleSnapshot' && b.req?.interval === '5m') { asks.push({ ...b.req, at: Date.now() }); return route.fulfill({ status: 200, contentType: 'application/json', json: candles(b.req) }) }
+  if (b.type === 'candleSnapshot' && b.req?.interval === '15m') { asks.push({ ...b.req, at: Date.now() }); return route.fulfill({ status: 200, contentType: 'application/json', json: candles(b.req) }) }
   if (b.type === 'fundingHistory') return route.fulfill({ status: 200, contentType: 'application/json', json: [] })
   return route.fulfill({ status: 200, contentType: 'application/json', json: HL[b.type] ?? (b.type === 'candleSnapshot' ? [] : {}) })
 })
@@ -72,9 +74,12 @@ await p.click('[data-rp="start"]')
 await until('play', () => p.evaluate(() => !!document.getElementById('rpPP')))
 const a = asks[0]
 const DAY = 86400000
-const start = a.startTime + 60 * 300000
-ok('it asks for a window in the past: 2 to 16 days back, never the last two days', a.at - a.endTime > 2 * DAY - 60000 && a.at - start < 16 * DAY + 60000, a)
-ok('four hours of trading, after five hours of lead-in', a.endTime + 1 - start === 4 * 3600000, a)
+const start = a.startTime + 24 * 900000
+ok('15-minute candles', a.interval === '15m')
+ok('it asks for a window in the past: 2 to 50 days back, never the last two days', a.at - a.endTime > 2 * DAY - 60000 && a.at - start < 50 * DAY + 60000, a)
+ok('four hours of trading, after six hours of lead-in', a.endTime + 1 - start === 4 * 3600000, a)
+const levs = await p.evaluate(() => [...document.querySelectorAll('[data-rp="lev"]')].map(b => +b.dataset.v))
+ok('BTC leverage goes to its 40×, not 50×', Math.max(...levs) === 40, levs)
 const playText = await p.evaluate(() => document.getElementById('replayOverlay').innerText)
 const d = new Date(start)
 const dayWords = [d.toLocaleDateString('en-US', { month: 'long' }), d.toLocaleDateString('en-US', { weekday: 'long' }), String(d.getFullYear())]
@@ -85,6 +90,13 @@ await p.fill('#rpSize', '400')
 await p.click('[data-rp="buy"]')
 await until('position', () => p.evaluate(() => /LONG/.test(document.getElementById('rpPos').innerText)))
 ok('a long opens', await p.evaluate(() => /LONG/.test(document.getElementById('rpPos').innerText)))
+ok('and shows in the run\'s history, as yours', await p.evaluate(() => /You/.test(document.getElementById('rpHist').innerText) && /Buy \$4/.test(document.getElementById('rpHist').innerText)))
+// Typing a stop while it plays must survive the next price step.
+await p.click('[data-rp="pp"]')
+await p.fill('#rpSl', '50')
+await new Promise(r => setTimeout(r, 900))
+ok('what you type in the position card is not wiped while it plays', await p.evaluate(() => document.getElementById('rpSl')?.value === '50'))
+await p.click('[data-rp="pp"]')
 await p.click('[data-rp="pp"]')
 await until('it plays', () => p.evaluate(() => parseFloat(document.getElementById('rpProg').style.width) > 0), 5000)
 ok('▶ plays: the clock moves', await p.evaluate(() => parseFloat(document.getElementById('rpProg').style.width) > 0))
@@ -108,6 +120,30 @@ for (let i = 0; i < 3 && !different; i++) {
   if (!different) { await p.click('[data-rp="finish"]'); await until('end', () => p.evaluate(() => !!document.querySelector('.rp-day'))) }
 }
 ok('"Another random day" picks a different window', different, asks.map(x => x.startTime))
+console.log('\n-- the coin\'s own leverage, and a bot --')
+await p.click('[data-rp="finish"]')
+await until('end', () => p.evaluate(() => !!document.querySelector('.rp-day')))
+await p.click('[data-rp="setup"]')
+await p.click('[data-rp="coin"][data-v="HYPE"]')
+await p.click('[data-rp="start"]')
+await until('HYPE play', () => p.evaluate(() => !!document.getElementById('rpPP')))
+const hl = await p.evaluate(() => [...document.querySelectorAll('[data-rp="lev"]')].map(b => +b.dataset.v))
+ok('HYPE stops at 10×', JSON.stringify(hl) === '[1,2,3,5,10]', hl)
+await p.selectOption('#rpBotSel', 'grid')
+await p.fill('#rpBots [data-bp="range"]', '4')
+await p.click('[data-rp="botstart"]')
+await until('the grid', () => p.evaluate(() => /Grid/.test(document.getElementById('rpBots').innerText) && /Stop/.test(document.getElementById('rpBots').innerText)))
+ok('a bot starts and shows as running', await p.evaluate(() => !!document.querySelector('[data-rp="botstop"][data-v="grid"]')))
+ok('its orders rest on the book, marked as the bot\'s', await p.evaluate(() => /Grid · Buy/.test(document.getElementById('rpOrders').innerText)))
+// A grid only trades if the price comes down to it; DCA buys on a clock, so it always trades.
+await p.selectOption('#rpBotSel', 'dca')
+await p.fill('#rpBots [data-bp="every"]', '1')
+await p.click('[data-rp="botstart"]')
+ok('two bots can run at once', await p.evaluate(() => document.querySelectorAll('[data-rp="botstop"]').length === 2))
+await p.click('[data-rp="finish"]')
+await until('end', () => p.evaluate(() => !!document.querySelector('.rp-day')))
+const bt = await p.evaluate(() => document.getElementById('replayOverlay').innerText)
+ok('the bot traded the run, and the history says it was the bot', /🤖 DCA/.test(bt) && /DCA · closed, after fees/.test(bt), bt.slice(0, 900))
 await p.click('[data-rp="close"]')
 ok('× closes it', await p.evaluate(() => getComputedStyle(document.getElementById('replayOverlay')).display === 'none'))
 ok('no page errors', !errs.length, errs)
