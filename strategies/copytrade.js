@@ -30,8 +30,12 @@
  * The one exception is a restart: if this same follow was running a few minutes ago, it
  * picks up from where it stopped, so a deploy does not silently skip their trades.
  *
- * It does not mirror spot or builder-dex (HIP-3) fills. Only coins in the main perp
- * universe are actionable here; anything else is logged and skipped rather than guessed at.
+ * It mirrors perps on the main dex AND on HIP-3 builder dexes (xyz:TSLA). A builder dex's
+ * markets are loaded the first time one of its coins is traded, and its prices and positions
+ * are read from that dex: allMids and clearinghouseState without a dex answer the main dex
+ * only, so a HIP-3 copy priced or reconciled from them would see no price and no position.
+ * Its asset id is 100000 + dexIndex*10000 + i, never its place in the dex's universe.
+ * Spot fills are not mirrored: they are logged and skipped rather than guessed at.
  *
  * ─── DRY RUN ─────────────────────────────────────────────────────────────────
  * --dry-run places nothing. Every order is filled on paper at the mark, and the bot keeps a
@@ -147,13 +151,8 @@ async function fetchTargetFills(startTime) {
 }
 
 /** The target's open positions, for the exit retry. Paper positions come with its board row. */
-async function fetchTargetPositions() {
-  if (!PAPER_TARGET) {
-    const cs = await info.clearinghouseState({ user: TARGET })
-    const out = {}
-    for (const ap of (cs.assetPositions ?? [])) out[ap.position.coin] = parseFloat(ap.position.szi ?? 0)
-    return out
-  }
+async function fetchTargetPositions(dexes) {
+  if (!PAPER_TARGET) return await positionsOf(TARGET, dexes)
   const r = await fetch(`${API_BASE}/api/leaderboard/paper/one?name=${encodeURIComponent(PAPER_TARGET)}`)
   if (!r.ok) throw new Error(`paper feed ${r.status}`)
   const j = await r.json()
@@ -185,17 +184,65 @@ function roundSz(n, szDecimals = 6) {
 
 // ─── ASSET INDEX CACHE ────────────────────────────────────────────────────────
 let _metaCache = null
+const dexOf = (c) => (String(c).includes(':') ? String(c).split(':')[0] : '')
+const _dexLoaded = new Set([''])   // '' is the main dex, loaded at start
+let _perpDexs = null
+
+// A market's entry. A delisted market still answers meta; copying into one is a position with
+// no exit, so it is left out. onlyIsolated: most HIP-3 markets refuse cross margin.
+function addMarket(name, index, u) {
+  if (u.isDelisted) return
+  _metaCache[name] = { index, szDecimals: u.szDecimals ?? 6, maxLev: u.maxLeverage ?? 0,
+    onlyIsolated: !!u.onlyIsolated || /strictIsolated|noCross/i.test(String(u.marginMode ?? '')) }
+}
 
 async function loadMeta() {
   const meta = await info.meta()
   _metaCache = {}
-  ;(meta.universe ?? []).forEach((u, i) => {
-    // A delisted market still answers meta. Copying into one is a position with no exit.
-    if (u.isDelisted) return
-    _metaCache[u.name] = { index: i, szDecimals: u.szDecimals ?? 6 }
-  })
+  ;(meta.universe ?? []).forEach((u, i) => addMarket(u.name, i, u))
   return _metaCache
 }
+
+// A builder dex's markets, the first time one of its coins is traded. A dex that cannot be
+// loaded is retried on the next fill rather than remembered as empty.
+async function loadDex(dex) {
+  if (_dexLoaded.has(dex)) return true
+  try {
+    _perpDexs ??= await info.perpDexs()
+    const di = (_perpDexs ?? []).findIndex(d => d && d.name === dex)
+    if (di < 1) { _perpDexs = null; return false }
+    const m = await info.meta({ dex })
+    ;(m.universe ?? []).forEach((u, i) => addMarket(u.name.includes(':') ? u.name : `${dex}:${u.name}`, 100000 + di * 10000 + i, u))
+    _dexLoaded.add(dex)
+    log('INIT', `Loaded HIP-3 dex ${dex}`)
+    return true
+  } catch (e) { log('WARN', `Could not load HIP-3 dex ${dex}: ${e.message}`); return false }
+}
+
+// Mids for the main dex plus each builder dex asked for.
+async function midsFor(dexes) {
+  const out = { ...(await info.allMids()) }
+  for (const d of dexes) if (d) {
+    const m = await info.allMids({ dex: d })
+    for (const [k, v] of Object.entries(m ?? {})) out[k.includes(':') ? k : `${d}:${k}`] = v
+  }
+  return out
+}
+
+// Net positions of a wallet on the main dex plus each builder dex asked for.
+async function positionsOf(user, dexes) {
+  const out = {}
+  for (const d of ['', ...dexes.filter(Boolean)]) {
+    const st = d ? await info.clearinghouseState({ user, dex: d }) : await info.clearinghouseState({ user })
+    for (const ap of (st.assetPositions ?? [])) {
+      const szi = parseFloat(ap.position?.szi ?? 0)
+      const c = ap.position.coin
+      if (szi !== 0) out[d && !c.includes(':') ? `${d}:${c}` : c] = szi
+    }
+  }
+  return out
+}
+const dexesOf = (coins) => [...new Set(coins.map(dexOf).filter(Boolean))]
 
 // ─── STATE ────────────────────────────────────────────────────────────────────
 // Keyed by follower + target, and by mode: a paper copy must never be read as holding a real
@@ -232,14 +279,8 @@ function saveState() {
 }
 
 // ─── POSITIONS ────────────────────────────────────────────────────────────────
-async function getPositions() {
-  const state = await info.clearinghouseState({ user: QUERY_ADDR })
-  const out = {}
-  for (const ap of (state.assetPositions ?? [])) {
-    const szi = parseFloat(ap.position?.szi ?? 0)
-    if (szi !== 0) out[ap.position.coin] = szi
-  }
-  return out
+async function getPositions(dexes = []) {
+  return await positionsOf(QUERY_ADDR, dexes)
 }
 
 // ─── ORDER ────────────────────────────────────────────────────────────────────
@@ -296,7 +337,7 @@ async function run() {
   log('START', `Following: ${PAPER_TARGET ? `paper account "${PAPER_TARGET}" (simulated trader)` : TARGET}`)
   log('START', `Onto:      ${QUERY_ADDR}`)
   log('START', `Scale:     ${(SCALE * 100).toFixed(1)}% of their size  |  Max ${MAX_USD > 0 ? '$' + MAX_USD : 'unlimited'} per open`)
-  log('START', `Coins:     ${ONLY.size ? [...ONLY].join(', ') : 'all perps'}  |  Max position: ${MAX_POSITION > 0 ? '$' + MAX_POSITION : 'unlimited'}`)
+  log('START', `Coins:     ${ONLY.size ? [...ONLY].join(', ') : 'all perps, main and HIP-3'}  |  Max position: ${MAX_POSITION > 0 ? '$' + MAX_POSITION : 'unlimited'}`)
   log('START', `Leverage:  ${LEVERAGE > 0 ? LEVERAGE + 'x' : 'account default'}  |  Poll every ${INTERVAL_MS / 1000}s`)
   log('START', 'Exits mirror the fraction they close, uncapped. Only positions this bot opened are ever closed.')
   log('START', '═'.repeat(60))
@@ -314,6 +355,7 @@ async function run() {
     cursor = Date.now()
     log('INIT', 'Watching from now. Past trades are not copied.')
   }
+  for (const d of dexesOf(Object.keys(mine))) await loadDex(d)
   const held = Object.entries(mine).filter(([, v]) => v)
   if (held.length) log('INIT', `Managing copied positions: ${held.map(([c, v]) => `${c} ${v > 0 ? '+' : ''}${v}`).join(', ')}`)
   saveState()
@@ -343,17 +385,20 @@ async function run() {
         seen.add(f.tid)
         cursor = Math.max(cursor, +f.time)
         const coin = f.coin
+        if (!_metaCache[coin] && dexOf(coin)) await loadDex(dexOf(coin))
         if (!_metaCache[coin]) {
-          if (!String(coin).startsWith('@')) log('SKIP', `${coin} — not a main-dex perp (spot or builder dex)`)
+          if (!String(coin).startsWith('@')) log('SKIP', `${coin} — not a perp market (spot, or a market that is delisted or unknown)`)
           continue
         }
-        if (ONLY.size && !ONLY.has(coin)) continue
+        // Upper-cased both sides: a HIP-3 coin is "xyz:TSLA" and the allowlist is upper-cased.
+        if (ONLY.size && !ONLY.has(coin.toUpperCase())) continue
         ;(byCoin[coin] ??= []).push(f)
       }
 
       if (Object.keys(byCoin).length) {
-        const mids = await info.allMids()
-        const ours = DRY_RUN ? null : await getPositions()
+        const dx   = dexesOf(Object.keys(byCoin))
+        const mids = await midsFor(dx)
+        const ours = DRY_RUN ? null : await getPositions(dx)
 
         for (const [coin, cf] of Object.entries(byCoin)) {
           // Both ends come from the fills, not from adding them up: if one is missing, the sum
@@ -384,9 +429,13 @@ async function run() {
           for (const o of plan.orders) {
             if (!o.reduceOnly && LEVERAGE > 0 && !levelled.has(coin) && !DRY_RUN) {
               try {
-                await exchange.updateLeverage({ asset: _metaCache[coin].index, isCross: true, leverage: LEVERAGE })
+                // Capped at the market's maximum, and isolated where the market refuses cross
+                // (most HIP-3 markets do): asking for cross there is rejected outright.
+                const mk  = _metaCache[coin]
+                const lev = mk.maxLev > 0 ? Math.min(LEVERAGE, mk.maxLev) : LEVERAGE
+                await exchange.updateLeverage({ asset: mk.index, isCross: !mk.onlyIsolated, leverage: lev })
                 levelled.add(coin)
-                log('INIT', `Leverage ${LEVERAGE}x cross on ${coin}`)
+                log('INIT', `Leverage ${lev}x ${mk.onlyIsolated ? 'isolated' : 'cross'} on ${coin}`)
               } catch (e) { log('WARN', `Could not set leverage on ${coin}: ${e.message}`) }
             }
             try {
@@ -440,10 +489,11 @@ const pendingExit = {}
 async function retryExits() {
   const coins = Object.keys(pendingExit)
   if (!coins.length) return
+  const dx = dexesOf(coins)
   let theirs
-  try { theirs = await fetchTargetPositions() } catch { return }
-  const mids = await info.allMids()
-  const ours = DRY_RUN ? null : await getPositions()
+  try { theirs = await fetchTargetPositions(dx) } catch { return }
+  const mids = await midsFor(dx)
+  const ours = DRY_RUN ? null : await getPositions(dx)
   for (const coin of coins) {
     if (!DRY_RUN) mine[coin] = reconcileMine(mine[coin] ?? 0, ours[coin] ?? 0)
     const m = mine[coin] ?? 0

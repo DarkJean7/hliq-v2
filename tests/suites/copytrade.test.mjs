@@ -59,9 +59,10 @@ t('or a paper account by name',
   bot.includes("'paper-target': { type: 'string' }") && bot.includes('/api/leaderboard/paper/one?name='))
 t('a 0% scale is refused rather than running forever doing nothing',
   bot.includes('Scale is 0% — nothing would ever be mirrored'))
-t('spot and builder-dex fills are skipped, not guessed at',
-  bot.includes('not a main-dex perp'))
-t('the coin allowlist is honoured', bot.includes('if (ONLY.size && !ONLY.has(coin)) continue'))
+// HIP-3 markets are copied now (tests/suites/copyhip3.test.mjs drives it); spot still is not.
+t('spot and unknown markets are skipped, not guessed at',
+  bot.includes('not a perp market'))
+t('the coin allowlist is honoured, HIP-3 names included', bot.includes('if (ONLY.size && !ONLY.has(coin.toUpperCase())) continue'))
 t('leverage is left alone when 0, rather than forced to 1x',
   bot.includes('LEVERAGE > 0 && !levelled.has(coin)'))
 t('and never touched for an exit', bot.includes('if (!o.reduceOnly && LEVERAGE > 0'))

@@ -24130,8 +24130,8 @@ window.__lbCopyTrade = function(addr = '', name = '', opts = {}) {
       <div id="ct-mode-hint" style="font-size:10.5px;color:var(--fg-3);margin-top:3px;line-height:1.4">${modeHint(false)}</div>
     </div>
     ${botPit ? `<div id="ct-botpit" style="font-size:11px;line-height:1.5;color:var(--fg-3);margin:-2px 0 12px">${
-      _T('Markets on HIP-3 dexes (xyz:, para:, …) are not copied: the copy bot trades the main perp markets only. A bot that looks once a day can take a day or more to trade.',
-         'Los mercados HIP-3 (xyz:, para:, …) no se copian: el bot de copia opera solo los perps principales. Un bot que revisa una vez al día puede tardar un día o más.')}</div>` : ''}
+      _T('Main perps and HIP-3 markets (xyz:, …) are copied; spot is not. A bot that looks once a day can take a day or more to trade.',
+         'Se copian los perps principales y los mercados HIP-3 (xyz:, …); el spot no. Un bot que revisa una vez al día puede tardar un día o más.')}</div>` : ''}
     <div id="ct-warn" style="${onPaper ? 'display:none;' : ''}font-size:11.5px;line-height:1.5;color:var(--orange,#f59e0b);background:rgba(245,158,11,0.08);border:1px solid rgba(245,158,11,0.3);border-radius:10px;padding:10px 12px;margin:4px 0 14px">
       ${_T('This places <b>real orders with real money</b> and keeps running until you stop it. You are trusting their judgement, not a track record — a leaderboard rank is not a guarantee.',
            'Esto coloca <b>órdenes reales con dinero real</b> y sigue hasta que lo detengas. Confías en su criterio, no en un historial.')}

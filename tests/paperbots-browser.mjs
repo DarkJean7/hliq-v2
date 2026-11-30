@@ -95,7 +95,7 @@ await until('the follow sheet', () => p.evaluate(() => !!document.getElementById
 const sheet = await p.evaluate(() => ({ into: document.getElementById('ct-into')?.innerText.replace(/\s+/g, ' '), warn: getComputedStyle(document.getElementById('ct-warn')).display, pit: !!document.getElementById('ct-botpit'), text: document.body.innerText }))
 ok('it says the copies go into this paper account, with no real money', /Paper · no real money/.test(sheet.into ?? ''), sheet.into)
 ok('no real-money warning on a paper account', sheet.warn === 'none', sheet.warn)
-ok('it says what a Bot Pit follow skips (HIP-3 markets)', sheet.pit && /HIP-3/.test(sheet.text))
+ok('it says what a Bot Pit follow copies (HIP-3 too) and skips (spot)', sheet.pit && /HIP-3 markets/.test(sheet.text) && /spot is not/.test(sheet.text))
 ok('and never "your orders are real"', !/your orders are real/i.test(sheet.text))
 if (process.argv.includes('--shot')) await p.screenshot({ path: process.argv[process.argv.indexOf('--shot') + 1] })
 await p.click('#ct-go')

@@ -88,7 +88,7 @@ console.log(nl + '-- the bot follows a paper account like a wallet --')
   t('a paper account comes from our own leaderboard', feed.includes('/api/leaderboard/paper/one?name='))
   t('asking only for what is new', feed.includes('&since=${Math.max(0, startTime - 1)}'))
   t('positions for the exit retry come from its row',
-    grab(bot, 'async function fetchTargetPositions()').includes("j?.row?.positions ?? []"))
+    grab(bot, 'async function fetchTargetPositions(dexes)').includes("j?.row?.positions ?? []"))
   t('the mirror logic is untouched — same shape either way', bot.includes('planMirror({') && bot.includes('burstRange(cf)'))
   t('a paper follow has its own state key', bot.includes("${PAPER_TARGET ? 'paper:' : ''}"))
   t('and the log says it is a simulated trader', bot.includes('(simulated trader)'))
