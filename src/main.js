@@ -24068,8 +24068,16 @@ window.__lbCopyTrade = function(addr = '', name = '', opts = {}) {
   const modeHint = (d) => d
     ? _T('Places nothing. Copies are filled on paper and the logs show what following them would have made.',
          'No coloca nada. Las copias se simulan y los registros muestran lo que habrías ganado.')
+    : isPaper() ? _T('Trades this paper account. No real money.', 'Opera esta cuenta de papel. Sin dinero real.')
     : _T('Places real orders on this account.', 'Coloca órdenes reales en esta cuenta.')
 
+  // A Bot Pit bot ("Follow this bot", src/agentsview.js): its capital and leverage, for the hints.
+  const botPit = opts.botPit ?? null
+  // Where the copies land. On a paper account the paper bot server runs it — nothing real is
+  // placed, so the real-money warning and "your orders are real" would both be false.
+  const onPaper = isPaper()
+  const intoName = onPaper ? _paperName()
+    : tgt ? (WM.getLabel(tgt) || tgt.slice(0, 6) + '…' + tgt.slice(-4)) : _T('No account loaded', 'Sin cuenta cargada')
   ov.innerHTML = `<div style="background:var(--panel-2,#1a1d24);border:1px solid var(--border2,#2a2e39);border-radius:20px 20px 0 0;padding:20px 18px calc(18px + env(safe-area-inset-bottom));max-height:88vh;overflow-y:auto">
     <div style="width:38px;height:4px;border-radius:2px;background:var(--border2,#2a2e39);margin:-8px auto 15px"></div>
     <div style="font-size:18px;font-weight:800;margin-bottom:3px">⇄ ${_T('Copy trade', 'Copiar operaciones')}${name ? ' ' + esc(showName(name)) : ''}</div>
@@ -24081,14 +24089,30 @@ window.__lbCopyTrade = function(addr = '', name = '', opts = {}) {
     ${paperName
       ? `<div style="margin-bottom:11px">
            <div style="font-size:11px;font-weight:700;color:var(--muted);margin-bottom:4px">${_T('Paper trader', 'Trader de papel')}</div>
-           <div style="padding:10px 12px;border-radius:10px;border:1px solid var(--border2);background:var(--panel-3,#12151c);font-size:14px;font-weight:700">📝 ${esc(paperName)}</div>
-           <div style="font-size:10.5px;color:var(--fg-3);margin-top:3px;line-height:1.4">${
-             _T('A simulated account. Its trades are posted by its owner\u2019s device; your orders are real.',
-                'Una cuenta simulada. Su dueño publica las operaciones; tus órdenes son reales.')}</div>
+           <div style="padding:10px 12px;border-radius:10px;border:1px solid var(--border2);background:var(--panel-3,#12151c);font-size:14px;font-weight:700">📝 ${esc(showName(paperName))}</div>
+           <div style="font-size:10.5px;color:var(--fg-3);margin-top:3px;line-height:1.4">${botPit
+             ? _T(`A Bot Pit bot: a $${fmtUSD(botPit.capital, 0)} paper account trading at ${botPit.lev}×. You copy what it does from now on.`,
+                  `Un bot del Bot Pit: una cuenta de papel de $${fmtUSD(botPit.capital, 0)} a ${botPit.lev}×. Copias lo que haga desde ahora.`)
+             : onPaper
+               ? _T('A simulated account. Its trades are posted by its owner\u2019s device.', 'Una cuenta simulada. Su dueño publica las operaciones.')
+               : _T('A simulated account. Its trades are posted by its owner\u2019s device; your orders are real.',
+                    'Una cuenta simulada. Su dueño publica las operaciones; tus órdenes son reales.')}</div>
          </div>`
       : fld('ct-target', _T('Trader address', 'Dirección del trader'), target, '0x…')}
+    <div style="margin-bottom:11px">
+      <div style="font-size:11px;font-weight:700;color:var(--muted);margin-bottom:4px">${_T('Copying into', 'Copiando en')}</div>
+      <div id="ct-into" style="padding:10px 12px;border-radius:10px;border:1px solid ${onPaper ? 'var(--border2)' : 'rgba(245,158,11,0.45)'};background:var(--panel-3,#12151c);font-size:14px;font-weight:700;display:flex;justify-content:space-between;gap:8px">
+        <span>${esc(intoName)}</span><span style="font-size:11.5px;color:${onPaper ? 'var(--muted)' : 'var(--orange,#f59e0b)'}">${onPaper ? _T('Paper · no real money', 'Papel · sin dinero real') : _T('Real money', 'Dinero real')}</span>
+      </div>
+      <div style="font-size:10.5px;color:var(--fg-3);margin-top:3px;line-height:1.4">${
+        _T('The account selected at the top of the app. Switch it there to copy into another one.',
+           'La cuenta elegida arriba en la app. Cámbiala allí para copiar en otra.')}</div>
+    </div>
     ${fld('ct-scale', _T('Size, % of theirs', 'Tamaño, % del suyo'), '25', '25',
-      _T('They trade $1,000 → you trade $250.', 'Ellos operan $1,000 → tú operas $250.'))}
+      botPit
+        ? _T(`It trades $${fmtUSD(botPit.capital, 0)}: 25% copies it as if you had given it $${fmtUSD(botPit.capital / 4, 0)}.`,
+             `Opera $${fmtUSD(botPit.capital, 0)}: 25% lo copia como si le dieras $${fmtUSD(botPit.capital / 4, 0)}.`)
+        : _T('They trade $1,000 → you trade $250.', 'Ellos operan $1,000 → tú operas $250.'))}
     ${fld('ct-max', _T('Max per trade ($)', 'Máx. por operación ($)'), '250', '250',
       _T('Hard cap, whatever they size. Orders under $10 stack up until they clear Hyperliquid\'s minimum.',
          'Tope fijo. Las órdenes bajo $10 se acumulan hasta superar el mínimo de Hyperliquid.'))}
@@ -24105,7 +24129,10 @@ window.__lbCopyTrade = function(addr = '', name = '', opts = {}) {
       </div>
       <div id="ct-mode-hint" style="font-size:10.5px;color:var(--fg-3);margin-top:3px;line-height:1.4">${modeHint(false)}</div>
     </div>
-    <div id="ct-warn" style="font-size:11.5px;line-height:1.5;color:var(--orange,#f59e0b);background:rgba(245,158,11,0.08);border:1px solid rgba(245,158,11,0.3);border-radius:10px;padding:10px 12px;margin:4px 0 14px">
+    ${botPit ? `<div id="ct-botpit" style="font-size:11px;line-height:1.5;color:var(--fg-3);margin:-2px 0 12px">${
+      _T('Markets on HIP-3 dexes (xyz:, para:, …) are not copied: the copy bot trades the main perp markets only. A bot that looks once a day can take a day or more to trade.',
+         'Los mercados HIP-3 (xyz:, para:, …) no se copian: el bot de copia opera solo los perps principales. Un bot que revisa una vez al día puede tardar un día o más.')}</div>` : ''}
+    <div id="ct-warn" style="${onPaper ? 'display:none;' : ''}font-size:11.5px;line-height:1.5;color:var(--orange,#f59e0b);background:rgba(245,158,11,0.08);border:1px solid rgba(245,158,11,0.3);border-radius:10px;padding:10px 12px;margin:4px 0 14px">
       ${_T('This places <b>real orders with real money</b> and keeps running until you stop it. You are trusting their judgement, not a track record — a leaderboard rank is not a guarantee.',
            'Esto coloca <b>órdenes reales con dinero real</b> y sigue hasta que lo detengas. Confías en su criterio, no en un historial.')}
     </div>
@@ -24121,7 +24148,7 @@ window.__lbCopyTrade = function(addr = '', name = '', opts = {}) {
     ov.querySelector('#ct-mode-dry').style.cssText  = modeBtn(d)
     ov.querySelector('#ct-mode-hint').innerHTML = modeHint(d)
     // The real-money warning is exactly wrong for a run that places nothing.
-    ov.querySelector('#ct-warn').style.display = d ? 'none' : ''
+    ov.querySelector('#ct-warn').style.display = d || onPaper ? 'none' : ''
     ov.querySelector('#ct-go').textContent = d ? _T('Start dry run', 'Iniciar simulación') : _T('Start following', 'Empezar a seguir')
   }
   ov.querySelector('#ct-mode-live').onclick = () => setMode(false)

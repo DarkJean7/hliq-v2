@@ -10,6 +10,7 @@
 import './agents.css'
 import { valueAt } from './agents.js'
 import { maxRunupPct } from './runup.js'
+import { agentName } from './paperboard.js'
 import { rektHtml, readForm, isDevMode, devPin } from './rektview.js'
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
@@ -160,6 +161,7 @@ function cardHtml(a, hodl, rank) {
     ${isOpen ?`<div class="ag-body">
       <p class="ag-blurb">${esc(T(a.blurb?.[0] ?? '', a.blurb?.[1] ?? a.blurb?.[0] ?? ''))}</p>
       <p class="ag-when">${a.last ? T(`Last look ${ago(now - a.last, T)} ago`, `Última revisión hace ${ago(now - a.last, T)}`) : ''}${a.next ? ` · ${T('next', 'próxima')} ${a.next <= now ? T('within a minute', 'en un minuto') : T(`in ${ago(a.next - now, T)}`, `en ${ago(a.next - now, T)}`)}` : ''} · ${a.lev}× · ${T(`up to ${a.max} positions`, `hasta ${a.max} posiciones`)}</p>
+      ${followHtml(a)}
       ${a.personal ? rektHtml(a, { T, dev: isDevMode(), draft: rkDraft, status: rkStatus, ctlStatus: rkCtl, width: chartWidth() - 24 }) : ''}
       <h4>${T('Positions', 'Posiciones')}</h4>
       ${pos ? `<div class="ag-poss">${pos}</div>` : `<p class="ag-none">${T('Flat — nothing qualifies right now.', 'Sin posiciones — nada califica ahora mismo.')}</p>`}
@@ -167,6 +169,19 @@ function cardHtml(a, hodl, rank) {
       ${jr ? `<div class="ag-tbl-wrap" data-dragscroll><table class="ag-tbl ag-journal"><thead><tr><th>${T('When', 'Cuándo')}</th><th>${T('Action', 'Acción')}</th><th>${T('Market', 'Mercado')}</th><th>${T('Price', 'Precio')}</th><th>${T('Size', 'Tamaño')}</th><th>${T('Value', 'Valor')}</th><th>PnL</th><th>${T('Why', 'Por qué')}</th></tr></thead><tbody>${jr}</tbody></table></div>` : `<p class="ag-none">${T('No trades yet.', 'Aún sin operaciones.')}</p>`}
     </div>` : ''}
   </div>`
+}
+
+/**
+ * "lets add ... a Follow button": copy this bot's trades onto your own account. Not a new bot — the
+ * copy-trade bot (strategies/copytrade.js) already follows a Bot Pit bot by its board name, and its
+ * sheet runs it on paper when the active account is paper, or with real money and the agent key
+ * when it is not. The benchmark never trades after its first buy, and a bot kept out of the Pit is
+ * not on the board to be followed.
+ */
+function followHtml(a) {
+  if (a.baseline || a.hidden) return ''
+  return `<div class="ag-follow"><button type="button" data-ag-follow="${esc(a.id)}">⇄ ${T('Follow this bot', 'Seguir este bot')}</button>
+    <span>${T('Copy its next trades onto your paper or real account.', 'Copia sus próximas operaciones en tu cuenta de papel o real.')}</span></div>`
 }
 
 function bodyHtml() {
@@ -276,6 +291,8 @@ function wire(ov) {
       const f = e.target.closest('[data-ag-focus]')
       if (f) { const id = f.dataset.agFocus; focus = focus === id ? null : id; paint() }
       if (e.target.closest('[data-rk-save]')) saveRekt(e.target.closest('[data-rk-form]'))
+      const fl = e.target.closest('[data-ag-follow]')
+      if (fl) follow(fl.dataset.agFollow)
       const c = e.target.closest('[data-rk-ctl]')
       if (c) controlRekt(c.dataset.rkCtl)
     })
@@ -287,6 +304,14 @@ function wire(ov) {
       let rz = null
       addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (showing()) paint() }, 150) })
     }
+}
+
+/** Hand the bot to the copy-trade sheet (src/main.js), by the name its board row carries. */
+function follow(id) {
+  const a = data?.agents?.find(x => x.id === id)
+  if (!a) return
+  const name = agentName(a.name)
+  window.__lbCopyTrade?.('', name, { paper: name, botPit: { lev: a.lev, capital: a.start ?? 1000 } })
 }
 
 async function saveRekt(form) {

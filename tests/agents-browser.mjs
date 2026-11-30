@@ -178,6 +178,17 @@ for (const [label, opts] of [['phone', { ...devices['iPhone 14 Pro'] }], ['deskt
   // "show the leverage on each bot card": the bot's own, on every card, open or not.
   t(`${label}: every card shows the bot's leverage`, await p.evaluate(() => [...document.querySelectorAll('.ag-card .ag-stats')].every(e => /Leverage\d+×/.test(e.textContent.replace(/\s+/g, '')))), true)
   t(`${label}: …from the server's date when it has one`, await p.evaluate(() => document.querySelector('.ag-card[data-ag="momentum"] .ag-stats').textContent.replace(/\s+/g, ' ').match(/Running since(.*?\d{4})/)?.[1].includes('20')), true)
+  // "Follow" (paper or real money): the opened card hands the bot to the copy-trade sheet under the
+  // name its board row carries — the name the strategy server looks up. Caught, not opened: the
+  // sheet's own paywall and account rules are copytrade.test's, not this screen's.
+  t(`${label}: an opened card offers Follow; the benchmark does not`, await p.evaluate(() => [!!document.querySelector('.ag-card[data-ag="momentum"] [data-ag-follow]'), !!document.querySelector('[data-ag-follow="hodl"]')]), [true, false])
+  t(`${label}: Follow hands the copy-trade sheet the bot's board name, its capital and leverage`, await p.evaluate(() => {
+    const real = window.__lbCopyTrade; let got = null
+    window.__lbCopyTrade = (...a) => { got = a }
+    document.querySelector('.ag-card[data-ag="momentum"] [data-ag-follow]').click()
+    window.__lbCopyTrade = real
+    return got && [got[1], got[2].paper, got[2].botPit.capital, got[2].botPit.lev]
+  }), ['Momentum (agent)', 'Momentum (agent)', 1000, 2])
   t(`${label}: it fits, no sideways page scroll`, await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.querySelector('.ag-scroll').scrollWidth <= document.querySelector('.ag-scroll').clientWidth), true)
   if (SHOT) await p.screenshot({ path: `${SHOT}/agents-${label}.png` })
 

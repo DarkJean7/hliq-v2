@@ -183,7 +183,7 @@ console.log(nl + '-- the bot uses it, and keeps its record across a restart --')
   t('dry run places nothing', /if \(DRY_RUN\) return \{ filledSz: sz, avgPx: markPx \}/.test(bot))
   // Scoped to the sheet: "ct-mode" alone matched "select-mode" elsewhere in main.js, and
   // the accumulator already pushes --dry-run, so an unscoped check passed with no UI at all.
-  const sheet = cli.slice(cli.indexOf('window.__lbCopyTrade = function'), cli.indexOf('window.__lbCopyTrade = function') + 12000)
+  const sheet = cli.slice(cli.indexOf('window.__lbCopyTrade = function'), cli.indexOf('window.__lbCopyTrade = function') + 16000)   // widened from 12000: the Bot Pit Follow hints and the "Copying into" box pushed the asserted lines past it
   t('the sheet offers a dry run', sheet.includes('id="ct-mode-dry"'))
   t('and passes it to the bot', sheet.includes("argv.push('--dry-run')"))
   // The instance is the address for a wallet, "P:<name>" for a paper account, and either with

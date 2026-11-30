@@ -139,8 +139,12 @@ t('a 402 opens the paywall instead of showing a raw error',
   sheet.includes('if (r.subscribe) { close(); window.__subOpenPaywall?.(); return }'))
 t('it warns that this is real money on a stranger\'s judgement',
   sheet.includes('real orders with real money'))
-t('and hides that warning only for a dry run, which places nothing',
-  sheet.includes("ov.querySelector('#ct-warn').style.display = d ? 'none' : ''"))
+// Also hidden on a PAPER account: the paper bot server runs that copy and nothing real is placed,
+// so "real orders with real money" was false there (found adding Follow to the Bot Pit).
+t('and hides that warning for a dry run or a paper account, which place nothing real',
+  sheet.includes("ov.querySelector('#ct-warn').style.display = d || onPaper ? 'none' : ''") && sheet.includes("${onPaper ? 'display:none;' : ''}"))
+t('it names the account the copies go into, and whether that is paper or real money',
+  sheet.includes("_T('Copying into', 'Copiando en')") && sheet.includes("_T('Paper · no real money', 'Papel · sin dinero real') : _T('Real money', 'Dinero real')"))
 t('and states plainly that existing positions are not bought',
   sheet.includes('Their existing positions are <b>not</b> bought'))
 t('the button cannot be double-fired', sheet.includes('btn.disabled = true'))

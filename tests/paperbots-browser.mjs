@@ -88,6 +88,23 @@ ok('following the trader, at the size on the sheet', ct.body.args.includes('--ta
 ok('never through the real-money start', !asked.some(a => a.path === '/api/start'))
 ok('and no "no agent key" message', !/no agent key/i.test(await p.evaluate(() => document.body.innerText)))
 
+// "Follow" on a Bot Pit card, from a paper account: the same sheet, the bot by its board name.
+console.log('\n-- Follow a Bot Pit bot from a paper account --')
+await p.evaluate(() => window.__lbCopyTrade('', 'Momentum (agent)', { paper: 'Momentum (agent)', botPit: { capital: 1000, lev: 2 } }))
+await until('the follow sheet', () => p.evaluate(() => !!document.getElementById('ct-go')))
+const sheet = await p.evaluate(() => ({ into: document.getElementById('ct-into')?.innerText.replace(/\s+/g, ' '), warn: getComputedStyle(document.getElementById('ct-warn')).display, pit: !!document.getElementById('ct-botpit'), text: document.body.innerText }))
+ok('it says the copies go into this paper account, with no real money', /Paper · no real money/.test(sheet.into ?? ''), sheet.into)
+ok('no real-money warning on a paper account', sheet.warn === 'none', sheet.warn)
+ok('it says what a Bot Pit follow skips (HIP-3 markets)', sheet.pit && /HIP-3/.test(sheet.text))
+ok('and never "your orders are real"', !/your orders are real/i.test(sheet.text))
+if (process.argv.includes('--shot')) await p.screenshot({ path: process.argv[process.argv.indexOf('--shot') + 1] })
+await p.click('#ct-go')
+await until('the follow start', () => asked.some(a => a.path === '/api/paper/start' && a.body.args?.includes('--paper-target')))
+const fl = asked.find(a => a.path === '/api/paper/start' && a.body.args?.includes('--paper-target'))
+ok('Follow starts the copy bot on the paper bot server, following the bot by name', fl.body.type === 'copytrade' && fl.body.args[fl.body.args.indexOf('--paper-target') + 1] === 'Momentum (agent)' && !fl.body.agentKey, fl.body)
+ok('as its own instance, beside the wallet copy', fl.body.instance === 'P:Momentum (agent)', fl.body.instance)
+ok('and still never through the real-money start', !asked.some(a => a.path === '/api/start'))
+
 console.log('\n-- the account is now the server\'s to write --')
 await until('the release', () => rec()?.lease == null, 20000)
 ok('the app lets go of the account a server bot is running (the server writes it now)', rec()?.lease == null)
