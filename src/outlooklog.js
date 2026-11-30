@@ -75,6 +75,22 @@ export function addEntry(log, sub, px, now) {
   return true
 }
 
+/**
+ * The call in force for `coin` at `t`: the latest one logged at or before it, if it is no older than
+ * one cadence slot (and an hour's slack). For the Trade Journal's "what the Oracle said when you
+ * opened" (src/journal.js). Null when none was logged then — not a neutral call, an unknown one.
+ * The log keeps the last 30 graded calls per coin and horizon, so older moments come back null.
+ */
+export function callAt(log, coin, hours, t) {
+  const slack = (OL_CADENCE[hours] ?? 1) * HOUR + HOUR
+  let best = null
+  for (const e of log.entries) {
+    if (e.coin !== coin || e.hours !== hours || e.t > t || t - e.t > slack) continue
+    if (!best || e.t > best.t) best = e
+  }
+  return best ? { t: best.t, score: best.score, lean: best.lean } : null
+}
+
 /** Already logged for this coin, horizon and slot? Lets a server answer a duplicate without the lock. */
 export function hasEntry(log, sub, now) { return keysOf(log).set.has(olKey({ coin: sub.coin, hours: sub.hours, t: now })) }
 

@@ -13288,6 +13288,17 @@ window.__openAgents = function() {
 
 // Infinite Forest (was Market Replay): its own module, loaded the first time it is opened (src/mktreplayview.js).
 window.__openMarketReplay = () => import('./mktreplayview.js').then(m => m.openReplay())
+// Trade Journal (src/journalview.js): handed the account and its fills, never `state` itself. The
+// combined view is not one account, so it is told so and asked to pick one.
+window.__openJournal = () => import('./journalview.js').then(m => m.openJournal({
+  addr: isPaper() ? null : state.addr,
+  paperSlot: isPaper() ? paperSlot() : null,
+  isAll: !!state.isAllAccounts,
+  fills: state.fills ?? [],
+  fillsFull: !!state.fillsFull,
+  label: isPaper() ? _paperName() : (_isRealAddr(state.addr) ? (WM.getLabel(state.addr) || state.addr.slice(0, 6) + '…' + state.addr.slice(-4)) : ''),
+  T: _T,
+}))
 
 window.__openChat = function() {
   document.getElementById('mobMoreDrawer')?.classList.remove('open')

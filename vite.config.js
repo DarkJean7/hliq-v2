@@ -281,6 +281,12 @@ function strategyPlugin() {
           const q = new URL(req.url, 'http://x').searchParams
           return sendJson(res, 200, OL.recordOf(OL.emptyLog(), String(q.get('coin') ?? ''), Number(q.get('h')) || 24))
         }
+        // Dev twin of serve-prod.js /outlook-at (the Trade Journal): no log here, so every call is
+        // unknown (null), as the server answers a moment it has no call for.
+        if (method === 'GET' && path === '/outlook-at') {
+          const q = new URL(req.url, 'http://x').searchParams
+          return sendJson(res, 200, { calls: String(q.get('q') ?? '').split(',').filter(Boolean).slice(0, 60).map(() => null) })
+        }
         // Dev twin of serve-prod.js /agents-data: the arena runs only on the server.
         if (method === 'GET' && path === '/agents-data') return sendJson(res, 503, { agents: null })
         if (method === 'POST' && path === '/agents-config') return sendJson(res, 503, { error: 'the agents run only on the server' })

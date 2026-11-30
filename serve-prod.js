@@ -20,7 +20,7 @@ import { buildRevenue, verifyRevenue, cgForHyperliquid, cgMarketsUrl, CG_PAGES, 
 import { buildDexes, buildCexes, LLAMA_DEXVOL_URL, CEX_CIK, secFactsUrl, sharesFromFacts } from './src/exchanges.js'
 import { refreshMacro, buildMacro, macroHasData, MACRO_UA } from './src/macro.js'
 import { KNOWN, knownRow } from './src/lbknown.js'
-import { emptyLog, cleanSubmission, addEntry, dueEntries, gradeDue, recordOf, compact, hasEntry, OL_HOURS } from './src/outlooklog.js'
+import { emptyLog, cleanSubmission, addEntry, dueEntries, gradeDue, recordOf, compact, hasEntry, callAt, OL_HOURS } from './src/outlooklog.js'
 import { createOracleLogger } from './src/oraclelogger.js'
 import { createAgentRunner, latestReadings } from './src/agentrunner.js'
 import { paperBoard, isAgentName } from './src/paperboard.js'
@@ -1306,6 +1306,23 @@ createServer((req, res) => {
       olLocked(log => addEntry(log, sub, px, Date.now()))
       res.writeHead(204).end()
     })().catch(() => { try { res.writeHead(500).end() } catch {} })
+    return
+  }
+
+  // The Trade Journal: the Oracle's call at each trade's entry. ?h=24&q=COIN:t,COIN:t (up to 60).
+  // Public data, read-only: the same log /outlook-record grades.
+  if (url === '/outlook-at') {
+    if (req.method !== 'GET') { res.writeHead(405).end(); return }
+    const q = new URL(req.url, 'http://x').searchParams
+    const hours = Number(q.get('h'))
+    if (!OL_HOURS.includes(hours)) { res.writeHead(400).end(); return }
+    const asks = String(q.get('q') ?? '').split(',').filter(Boolean).slice(0, 60).map(x => {
+      const i = x.lastIndexOf(':')
+      return { coin: x.slice(0, i), t: Number(x.slice(i + 1)) }
+    }).filter(a => a.coin && a.coin.length <= 40 && Number.isFinite(a.t))
+    const log = olLoad()
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=300' })
+      .end(JSON.stringify({ calls: asks.map(a => callAt(log, a.coin, hours, a.t)) }))
     return
   }
 
