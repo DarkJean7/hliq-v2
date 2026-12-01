@@ -47,7 +47,8 @@ t('smaOf: the mean of the last n closes, null short of n', [smaOf([{ c: 1 }, { c
 
 console.log('-- the runner gives the Scalper the 1-hour calls --')
 const run = fs.readFileSync('src/agentrunner.js', 'utf8'), srv = fs.readFileSync('serve-prod.js', 'utf8')
-t('the runner passes fastReadings to a bot marked fast', run.includes('fast: due.some(a => a.fast) ? fastReadings() : {}'), true)
+// A 2.0 bot asks for them with uses: ['fast'] (Oracle 2.0, Scalper 2.0) — src/agents2.js.
+t('the runner passes fastReadings to a bot marked fast', run.includes("fast: due.some(a => a.fast || a.uses?.includes('fast')) ? fastReadings() : {}"), true)
 t('serve-prod gives it the Oracle\'s 1-hour calls', srv.includes('fastReadings: () => latestReadings(olLoad().entries, 1)'), true)
 
 console.log(`\n${pass} passed, ${fail} failed`)

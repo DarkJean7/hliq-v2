@@ -23,6 +23,7 @@ import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { AGENTS, planOf, sizeFor, maxDrawdown, thin } from './agents.js'
 import { marketFor } from './paperhost.js'
+import { splitAdjusted } from './agents2.js'
 import { rektAgent, cleanConfig, initLearn } from './rekt.js'
 import { maxRunupPct } from './runup.js'
 import { tradeWindows } from './tradegroup.js'
@@ -116,7 +117,8 @@ export function createAgentRunner({ dir, paperHost, post, readings = () => ({}),
     try { names = readdirSync(oracleDir).filter(f => f.endsWith('.json') && f !== 'state.json') } catch {}
     for (const f of names) {
       const m = readJson(join(oracleDir, f))
-      if (m?.coin && m.candles?.['1d']?.length) map[m.coin] = m.candles['1d']
+      // Split-adjusted: a HIP-3 stock split read raw is a −90% month (src/agents2.js splitAdjusted).
+      if (m?.coin && m.candles?.['1d']?.length) map[m.coin] = splitAdjusted(m.coin, m.candles['1d'])
     }
     dailyCache = { at: now(), map }
     return map
@@ -138,18 +140,19 @@ export function createAgentRunner({ dir, paperHost, post, readings = () => ({}),
       // Gone while nothing here closed it: the stop (or liquidation) on the server tick.
       const f = P.paperFills().filter(x => x.coin === h.coin && x.time >= (h.openedAt ?? 0) && Number(x.closedPnl))
       const pnl = f.length ? Number(f[0].closedPnl) - Number(f[0].fee || 0) : null
-      as.journal.push({ t, kind: 'stop', coin: h.coin, side: h.side, px: f.length ? Number(f[0].px) : null, sz: f.length ? Math.abs(Number(f[0].sz)) : null, pnl, why: 'stop hit' })
+      as.journal.push({ t, kind: 'stop', coin: h.coin, side: h.side, px: f.length ? Number(f[0].px) : null, sz: f.length ? Math.abs(Number(f[0].sz)) : null, pnl, why: pnl > 0 ? 'take-profit or trailing stop hit' : 'stop hit' })
       if (as.learn) a.onClose?.(as.learn, h.coin, pnl)
-      as.cool[h.coin] = t + COOL_MS
+      // A 2.0 bot waits longer after a LOSING stop (Dip 2.0: 7 days — v1 bought XMR back the day after).
+      as.cool[h.coin] = t + (pnl != null && pnl < 0 && a.coolStop ? a.coolStop : COOL_MS)
     }
     as.held = heldNow
     return heldNow
   }
 
-  function order(P, coin, isBuy, sz, { reduce = false, trigger = null } = {}) {
+  function order(P, coin, isBuy, sz, { reduce = false, trigger = null, tpsl = 'sl' } = {}) {
     const mark = P.paperMark(coin)
     const o = trigger
-      ? { a: 0, b: isBuy, p: trigger * (isBuy ? 1.05 : 0.95), s: sz, r: true, t: { trigger: { isMarket: true, triggerPx: trigger, tpsl: 'sl' } } }
+      ? { a: 0, b: isBuy, p: trigger * (isBuy ? 1.05 : 0.95), s: sz, r: true, t: { trigger: { isMarket: true, triggerPx: trigger, tpsl } } }
       : { a: 0, b: isBuy, p: mark * (isBuy ? 1.1 : 0.9), s: sz, r: reduce, t: { limit: { tif: 'Ioc' } } }
     const st = P.paperOrder({ orders: [o] }, coin)?.response?.data?.statuses?.[0]
     return st?.error ? { error: st.error } : { ok: true, px: Number(st?.filled?.avgPx) || mark }
@@ -179,6 +182,17 @@ export function createAgentRunner({ dir, paperHost, post, readings = () => ({}),
       }
       // Closed here, not stopped: the next reconcile must not read them as stop-outs.
       as.held = as.held.filter(h => !close.includes(h))
+      for (const w of wanted) {
+        if (!(w.stopPx > 0) || open.includes(w)) continue
+        const p = P.paperStore().positions.find(x => x.coin === w.coin && x.szi)
+        if (!p) continue
+        const long = p.szi > 0, mark = P.paperMark(w.coin)
+        if (!(mark > 0) || (long ? w.stopPx >= mark : w.stopPx <= mark)) continue
+        const sl = P.paperStore().orders.find(o => o.coin === w.coin && o.isTrigger && o.tpsl !== 'tp')
+        if (sl && (long ? Number(sl.triggerPx) >= w.stopPx : Number(sl.triggerPx) <= w.stopPx)) continue
+        if (sl) P.paperCancel(sl.oid)
+        order(P, w.coin, !long, Math.abs(p.szi), { trigger: w.stopPx })
+      }
       // Cancel stops left behind by a close (the tick would, a minute later).
       for (const o of [...P.paperStore().orders]) if (o.reduceOnly && !P.paperStore().positions.some(p => p.coin === o.coin)) P.paperCancel(o.oid)
       const equity = P.paperEquity()
@@ -214,7 +228,12 @@ export function createAgentRunner({ dir, paperHost, post, readings = () => ({}),
           stop = r.px * (isBuy ? 1 - w.stopPct / 100 : 1 + w.stopPct / 100)
           order(P, w.coin, !isBuy, sz, { trigger: stop })
         }
-        as.journal.push({ t, kind: 'open', coin: w.coin, side: w.side, px: r.px, sz, lev, stop, why: w.why })
+        let tp = null
+        if (w.tpPct) {
+          tp = r.px * (isBuy ? 1 + w.tpPct / 100 : 1 - w.tpPct / 100)
+          order(P, w.coin, !isBuy, sz, { trigger: tp, tpsl: 'tp' })
+        }
+        as.journal.push({ t, kind: 'open', coin: w.coin, side: w.side, px: r.px, sz, lev, stop, ...(tp ? { tp } : {}), why: w.why })
         if (as.learn) a.onOpen?.(as.learn, w, { t, equity })
       }
       reconcile(P, a, as)
@@ -356,12 +375,12 @@ export function createAgentRunner({ dir, paperHost, post, readings = () => ({}),
         for (const c of cmds) { try { applyCommand(st, c, m0) } catch (e) { log.warn?.(`[agents] control ${c.action}: ${e.message}`) } }
       }
       const due = agents.filter(a => t - agentState(st, a.id).last >= a.every)
-      const needDaily = due.some(a => a.id !== 'oracle' && a.id !== 'hodl' && !a.fast)
+      const needDaily = due.some(a => a.uses ? a.uses.includes('daily') : (a.id !== 'oracle' && a.id !== 'hodl' && !a.fast))
       const ctxBase = {
         config: configOf(),
-        readings: due.some(a => a.id === 'oracle' || a.stateful) ? readings() : {},
+        readings: due.some(a => a.id === 'oracle' || a.stateful || a.uses?.includes('readings')) ? readings() : {},
         // The Oracle's 1-hour calls, for a bot that trades by the hour (the Scalper).
-        fast: due.some(a => a.fast) ? fastReadings() : {},
+        fast: due.some(a => a.fast || a.uses?.includes('fast')) ? fastReadings() : {},
         daily: needDaily ? daily() : {},
       }
       const heldCoins = agents.flatMap(a => agentState(st, a.id).held.map(h => h.coin))

@@ -48,11 +48,11 @@ export function liquidUniverse(daily, n = 25) {
   return rows.sort((a, b) => b.ntl - a.ntl).slice(0, n).map(r => r.coin)
 }
 
-const pct = (x, d = 1) => (x >= 0 ? '+' : '') + x.toFixed(d) + '%'
-const fr = (f) => (f * 100).toFixed(4) + '%/h'
+export const pct = (x, d = 1) => (x >= 0 ? '+' : '') + x.toFixed(d) + '%'
+export const fr = (f) => (f * 100).toFixed(4) + '%/h'
 
 /** Keep what still qualifies, then fill the free slots with the best new ones not cooling down. */
-function fill(keep, fresh, max, ctx) {
+export function fill(keep, fresh, max, ctx) {
   const out = [...keep].slice(0, max)
   const have = new Set(out.map(x => x.coin))
   for (const f of fresh) {
@@ -73,7 +73,7 @@ export function universeOf(ctx) {
   if (!ctx.only) return liquidUniverse(ctx.daily)
   return (ctx.daily?.[ctx.only]?.length ?? 0) >= 60 ? [ctx.only] : []
 }
-const enough = (ctx, uni) => uni.length >= (ctx.only ? 1 : 10)
+export const enough = (ctx, uni) => uni.length >= (ctx.only ? 1 : 10)
 
 /** Mean close of the last `n` daily candles. Null when the history does not reach. */
 export function smaOf(daily, n) {
