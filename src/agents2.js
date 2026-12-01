@@ -25,6 +25,10 @@
  * And on the bot: coolStop (ms after a stop-out), uses (which inputs the runner must load).
  *
  * Backtested against v1 on the server's daily candles before going live: tests/agents2-backtest.mjs.
+ * The leverage is the backtest's, not the first proposal's: at 3–4× every candle bot fell 50–90%
+ * from a peak, and Bull 2.0 lost 68% at 4× but made 23% at 1×. So 2× for the trend bots and the
+ * Oracle ones, 1× for Dip 2.0 (steady, no edge yet) and Breakout 2.0 (the weakest at every
+ * leverage, kept as the one to beat).
  */
 import { retOver, smaOf, universeOf, liquidUniverse, enough, fill, pct, fr } from './agents.js'
 
@@ -120,9 +124,9 @@ function keepOnTrend(ctx, side, n, k = 3) {
 
 export const AGENTS_V2 = [
   {
-    id: 'oracle2', v2: 'oracle', name: 'Oracle 2.0', color: '#2563eb', lev: 3, max: 3, every: HOUR, coolStop: 2 * DAY, uses: ['readings', 'fast'],
-    blurb: ['Oracle, fixed: opens only when the 24-hour call (40+) and the 1-hour call (20+) agree. Stop at two expected moves, take-profit at three, out when the 24-hour call fades below 15 or after 3 days. 3× leverage.',
-            'Oráculo, corregido: abre solo cuando la lectura de 24 h (40+) y la de 1 h (20+) coinciden. Stop a dos movimientos esperados, toma de ganancias a tres, sale cuando la de 24 h baja de 15 o a los 3 días. Apalancamiento 3×.'],
+    id: 'oracle2', v2: 'oracle', name: 'Oracle 2.0', color: '#2563eb', lev: 2, max: 3, every: HOUR, coolStop: 2 * DAY, uses: ['readings', 'fast'],
+    blurb: ['Oracle, fixed: opens only when the 24-hour call (40+) and the 1-hour call (20+) agree. Stop at two expected moves, take-profit at three, out when the 24-hour call fades below 15 or after 3 days. 2× leverage.',
+            'Oráculo, corregido: abre solo cuando la lectura de 24 h (40+) y la de 1 h (20+) coinciden. Stop a dos movimientos esperados, toma de ganancias a tres, sale cuando la de 24 h baja de 15 o a los 3 días. Apalancamiento 2×.'],
     decide(ctx) {
       const R = Object.fromEntries(Object.entries(ctx.readings ?? {}).filter(([, r]) => r && Number.isFinite(r.score) && ctx.now - r.t < 6 * HOUR))
       if (!Object.keys(R).length) return null
@@ -145,9 +149,9 @@ export const AGENTS_V2 = [
     },
   },
   {
-    id: 'momentum2', v2: 'momentum', name: 'Momentum 2.0', color: '#7c3aed', lev: 3, max: 4, every: 24 * HOUR, coolStop: 3 * DAY, uses: ['daily'],
-    blurb: ['Momentum, fixed: ranks 30-day trends by their size against the coin\'s own volatility, skips coins already down 50%+ (or up 100%+), and needs the price on the trend\'s side of its 20-day average. Stop 2.5 ATR, then a trailing stop 3 ATR off the best price. 3×.',
-            'Momentum, corregido: ordena las tendencias de 30 días por su tamaño frente a la volatilidad de la moneda, descarta las que ya cayeron 50%+ (o subieron 100%+), y exige el precio del lado de la tendencia respecto a su media de 20 días. Stop 2,5 ATR, luego stop móvil a 3 ATR del mejor precio. 3×.'],
+    id: 'momentum2', v2: 'momentum', name: 'Momentum 2.0', color: '#7c3aed', lev: 2, max: 4, every: 24 * HOUR, coolStop: 3 * DAY, uses: ['daily'],
+    blurb: ['Momentum, fixed: ranks 30-day trends by their size against the coin\'s own volatility, skips coins already down 50%+ (or up 100%+), and needs the price on the trend\'s side of its 20-day average. Stop 2.5 ATR, then a trailing stop 3 ATR off the best price. 2×.',
+            'Momentum, corregido: ordena las tendencias de 30 días por su tamaño frente a la volatilidad de la moneda, descarta las que ya cayeron 50%+ (o subieron 100%+), y exige el precio del lado de la tendencia respecto a su media de 20 días. Stop 2,5 ATR, luego stop móvil a 3 ATR del mejor precio. 2×.'],
     decide(ctx) {
       const uni = universeOf(ctx)
       if (!enough(ctx, uni)) return null
@@ -163,9 +167,9 @@ export const AGENTS_V2 = [
     },
   },
   {
-    id: 'dip2', v2: 'dip', name: 'Dip buyer 2.0', color: '#0891b2', lev: 3, max: 3, every: 24 * HOUR, coolStop: 7 * DAY, uses: ['daily'],
-    blurb: ['Dip buyer, fixed: buys a 7-day drop of 12%+ only in a coin still up over 60 days, and only after a green day. Take-profit at +10%; out when the week turns positive or after 7 days. Stop 2.5 ATR, and a stopped coin waits 7 days. 3×.',
-            'Comprador de caídas, corregido: compra una caída de 7 días de 12%+ solo en una moneda que sigue subiendo en 60 días, y solo tras un día verde. Toma de ganancias en +10%; sale cuando la semana vuelve a positivo o a los 7 días. Stop 2,5 ATR, y una moneda con stop espera 7 días. 3×.'],
+    id: 'dip2', v2: 'dip', name: 'Dip buyer 2.0', color: '#0891b2', lev: 1, max: 3, every: 24 * HOUR, coolStop: 7 * DAY, uses: ['daily'],
+    blurb: ['Dip buyer, fixed: buys a 7-day drop of 12%+ only in a coin still up over 60 days, and only after a green day. Take-profit at +10%; out when the week turns positive or after 7 days. Stop 2.5 ATR, and a stopped coin waits 7 days. 1×.',
+            'Comprador de caídas, corregido: compra una caída de 7 días de 12%+ solo en una moneda que sigue subiendo en 60 días, y solo tras un día verde. Toma de ganancias en +10%; sale cuando la semana vuelve a positivo o a los 7 días. Stop 2,5 ATR, y una moneda con stop espera 7 días. 1×.'],
     decide(ctx) {
       const uni = universeOf(ctx)
       if (!enough(ctx, uni)) return null
@@ -229,9 +233,9 @@ export const AGENTS_V2 = [
     },
   },
   {
-    id: 'bull2', v2: 'bull', name: 'Bull 2.0', color: '#65a30d', lev: 4, max: 3, every: 24 * HOUR, coolStop: 3 * DAY, uses: ['daily'],
-    blurb: ['Bull, aggressive: long only, the coins beating BTC this week while above their 20-day average and in an uptrend (20-day over 50-day) — so it trades in any market. Stop 2.5 ATR, then trailing 3 ATR off the high. 4×.',
-            'Bull, agresivo: solo largo, las monedas que superan a BTC esta semana estando sobre su media de 20 días y en tendencia alcista (20 días sobre 50) — así opera en cualquier mercado. Stop 2,5 ATR, luego móvil a 3 ATR del máximo. 4×.'],
+    id: 'bull2', v2: 'bull', name: 'Bull 2.0', color: '#65a30d', lev: 2, max: 3, every: 24 * HOUR, coolStop: 3 * DAY, uses: ['daily'],
+    blurb: ['Bull, fixed: long only, the coins beating BTC this week while above their 20-day average and in an uptrend (20-day over 50-day) — so it trades in any market. Stop 2.5 ATR, then trailing 3 ATR off the high. 2×.',
+            'Bull, corregido: solo largo, las monedas que superan a BTC esta semana estando sobre su media de 20 días y en tendencia alcista (20 días sobre 50) — así opera en cualquier mercado. Stop 2,5 ATR, luego móvil a 3 ATR del máximo. 2×.'],
     decide(ctx) {
       const uni = universeOf(ctx)
       if (!enough(ctx, uni)) return null
@@ -245,9 +249,9 @@ export const AGENTS_V2 = [
     },
   },
   {
-    id: 'bear2', v2: 'bear', name: 'Bear 2.0', color: '#4f46e5', lev: 4, max: 3, every: 24 * HOUR, coolStop: 3 * DAY, uses: ['daily'],
-    blurb: ['Bear, aggressive: short only, but it shorts the BOUNCE inside a downtrend — a coin down 10%+ over 30 days, 20-day average under the 50-day, that has rallied back to its 10-day average — not the crash itself. Stop 2.5 ATR, then trailing 3 ATR off the low. 4×.',
-            'Bear, agresivo: solo corto, pero vende el REBOTE dentro de una tendencia bajista — una moneda que cae 10%+ en 30 días, con la media de 20 bajo la de 50, que ha rebotado hasta su media de 10 días — no la caída en sí. Stop 2,5 ATR, luego móvil a 3 ATR del mínimo. 4×.'],
+    id: 'bear2', v2: 'bear', name: 'Bear 2.0', color: '#4f46e5', lev: 2, max: 3, every: 24 * HOUR, coolStop: 3 * DAY, uses: ['daily'],
+    blurb: ['Bear, fixed: short only, but it shorts the BOUNCE inside a downtrend — a coin down 10%+ over 30 days, 20-day average under the 50-day, that has rallied back to its 10-day average — not the crash itself. Stop 2.5 ATR, then trailing 3 ATR off the low. 2×.',
+            'Bear, corregido: solo corto, pero vende el REBOTE dentro de una tendencia bajista — una moneda que cae 10%+ en 30 días, con la media de 20 bajo la de 50, que ha rebotado hasta su media de 10 días — no la caída en sí. Stop 2,5 ATR, luego móvil a 3 ATR del mínimo. 2×.'],
     decide(ctx) {
       const uni = universeOf(ctx)
       if (!enough(ctx, uni)) return null
@@ -260,9 +264,9 @@ export const AGENTS_V2 = [
     },
   },
   {
-    id: 'breakout2', v2: 'breakout', name: 'Breakout 2.0', color: '#0d9488', lev: 3, max: 3, every: 24 * HOUR, coolStop: 3 * DAY, uses: ['daily'],
-    blurb: ['Breakout, fixed: a close past the 10-day high or low on 1.5× the usual volume. Stop 2 ATR, then trailing at the opposite 10-day extreme; out after 15 days. 3×.',
-            'Breakout, corregido: un cierre más allá del máximo o mínimo de 10 días con 1,5× el volumen habitual. Stop 2 ATR, luego móvil en el extremo opuesto de 10 días; sale a los 15 días. 3×.'],
+    id: 'breakout2', v2: 'breakout', name: 'Breakout 2.0', color: '#0d9488', lev: 1, max: 3, every: 24 * HOUR, coolStop: 3 * DAY, uses: ['daily'],
+    blurb: ['Breakout, fixed: a close past the 10-day high or low on 1.5× the usual volume. Stop 2 ATR, then trailing at the opposite 10-day extreme; out after 15 days. 1×.',
+            'Breakout, corregido: un cierre más allá del máximo o mínimo de 10 días con 1,5× el volumen habitual. Stop 2 ATR, luego móvil en el extremo opuesto de 10 días; sale a los 15 días. 1×.'],
     decide(ctx) {
       const uni = universeOf(ctx)
       if (!enough(ctx, uni)) return null

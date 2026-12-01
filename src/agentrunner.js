@@ -23,7 +23,7 @@ import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { AGENTS, planOf, sizeFor, maxDrawdown, thin } from './agents.js'
 import { marketFor } from './paperhost.js'
-import { splitAdjusted } from './agents2.js'
+import { splitAdjusted, AGENTS_V2 } from './agents2.js'
 import { rektAgent, cleanConfig, initLearn } from './rekt.js'
 import { maxRunupPct } from './runup.js'
 import { tradeWindows } from './tradegroup.js'
@@ -51,7 +51,8 @@ const sideOf = (szi) => (szi > 0 ? 'long' : 'short')
  *   post(body): Hyperliquid /info; readings(): { coin: { score, sigma, t } } — the latest 24h call
  *   oracleDir: the logger's per-market candle files
  */
-export const ALL_AGENTS = [...AGENTS, rektAgent]
+// Bot Pit 2.0 runs beside v1, each on its own $1,000 (src/agents2.js), so every card is a comparison.
+export const ALL_AGENTS = [...AGENTS, ...AGENTS_V2, rektAgent]
 
 export function createAgentRunner({ dir, paperHost, post, readings = () => ({}), fastReadings = () => ({}), oracleDir, now = () => Date.now(), log = console, agents = ALL_AGENTS, rng = Math.random }) {
   mkdirSync(dir, { recursive: true })

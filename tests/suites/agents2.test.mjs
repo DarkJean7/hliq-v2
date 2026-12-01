@@ -77,7 +77,9 @@ console.log('-- each 2.0 against its v1 flaw --')
   const b = bot('bear2').decide(ctx({ daily: { BOUNCE: bounce, CRASH: crash } }))
   t('Bear 2.0: shorts the bounce back to the 10-day average', b.some(w => w.coin === 'BOUNCE' && w.side === 'short'), b)
   t('Bear 2.0: not the coin still in free fall', !b.some(w => w.coin === 'CRASH'))
-  t('Bear 2.0 and Bull 2.0 are the aggressive ones: 4×', bot('bear2').lev === 4 && bot('bull2').lev === 4)
+  // Proposed at 4×; the backtest said 4× is what lost the money (Bull 2.0: −68% at 4×, +23% at 1×).
+  t('leverage as the 2× backtest chose: 2× trend/Oracle bots, 1× Dip and Breakout', ['oracle2', 'momentum2', 'funding2', 'scalper2', 'bull2', 'bear2'].every(id => bot(id).lev === 2) && bot('dip2').lev === 1 && bot('breakout2').lev === 1)
+  t('they run live, beside v1 and Rekt-01', fs.readFileSync('src/agentrunner.js', 'utf8').includes('export const ALL_AGENTS = [...AGENTS, ...AGENTS_V2, rektAgent]'))
 
   // Bull: v1 sat out a falling week. 2.0 buys what beats BTC while in its own uptrend.
   const btcDown = mk(80, i => 100 - i * 0.1)
