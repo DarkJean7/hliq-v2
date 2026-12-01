@@ -13317,8 +13317,9 @@ window.__openJournal = (host = null) => import('./journalview.js').then(m => m.o
   paperSlot: isPaper() ? paperSlot() : null,
   isAll: !!state.isAllAccounts,
   fills: state.fills ?? [],
-  fillsFull: !!state.fillsFull,
-  label: isPaper() ? _paperName() : (_isRealAddr(state.addr) ? (WM.getLabel(state.addr) || state.addr.slice(0, 6) + '…' + state.addr.slice(-4)) : ''),
+  // All Accounts: each wallet's fills are its cached history (_histFillsFrom), not the 14-day first paint.
+  fillsFull: !!state.isAllAccounts || !!state.fillsFull,
+  label: isPaper() ? _paperName() : state.isAllAccounts ? _T('All Accounts', 'Todas las cuentas') : (_isRealAddr(state.addr) ? (WM.getLabel(state.addr) || state.addr.slice(0, 6) + '…' + state.addr.slice(-4)) : ''),
   T: _T,
 }))
 

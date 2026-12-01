@@ -192,6 +192,29 @@ export function review(trades, { from = -Infinity, to = Infinity, notes = {}, ca
  * Anything else — the combined view's sentinel, junk — is refused, never turned into a key nobody
  * reads (CLAUDE.md: that is how agent keys were lost for a day).
  */
+/**
+ * All Accounts: the combined view's fills, each tagged with the wallet it came from (_acctAddr).
+ * Walked per wallet — two accounts long the same coin are two positions, and walking them as one
+ * would close neither. A fill that does not say whose it is is left out rather than guessed at.
+ * Each trade carries acct (the address, as its id does) and acctLabel. Oldest close first, as
+ * roundTrips returns them.
+ */
+export function roundTripsByAccount(fills) {
+  const by = new Map()
+  for (const f of fills ?? []) {
+    const a = f?._acctAddr
+    if (!/^0x[0-9a-fA-F]{40}$/.test(String(a ?? ''))) continue
+    const k = String(a).toLowerCase()
+    if (!by.has(k)) by.set(k, { addr: k, label: f._acct || '', fills: [] })
+    by.get(k).fills.push(f)
+  }
+  const out = []
+  for (const g of by.values()) {
+    for (const tr of roundTrips(g.fills, { acct: g.addr })) out.push({ ...tr, acct: g.addr, acctLabel: g.label || g.addr.slice(0, 6) + '…' + g.addr.slice(-4) })
+  }
+  return out.sort((a, b) => a.t1 - b.t1)
+}
+
 export function notesKey({ addr = null, paperSlot = null } = {}) {
   if (paperSlot != null && /^[a-z0-9]{1,40}$/.test(String(paperSlot))) return 'hliq_journal_paper_' + paperSlot
   if (/^0x[0-9a-fA-F]{40}$/.test(String(addr ?? ''))) return 'hliq_journal_' + String(addr).toLowerCase()

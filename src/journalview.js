@@ -9,6 +9,8 @@
  *            time of day, and how many trades went green and closed red.
  *
  * main.js hands it the account (address or paper slot) and its fills; it never reads `state`.
+ * In All Accounts it gets every wallet's fills, each tagged with its wallet: trades are walked per
+ * wallet, labelled with it, and a trade's tags and notes are saved under ITS wallet's key.
  * Tags and notes live on this device, per account (notesKey refuses anything that is not one).
  * Reads go through the metered client: a trade's candles when its card opens, and for the review
  * one hourly series per coin traded in the period. The Oracle's calls come from our own server.
@@ -17,7 +19,7 @@ import './journal.css'
 import { createChart, CandlestickSeries, createSeriesMarkers, LineStyle } from 'lightweight-charts'
 import { infoClient, hip3Original } from './api.js'
 import { fmtPrice, fmtUSD } from './format.js'
-import { roundTrips, excursions, chartInterval, IV_MS, oracleSide, TAGS, review, notesKey } from './journal.js'
+import { roundTrips, roundTripsByAccount, excursions, chartInterval, IV_MS, oracleSide, TAGS, review, notesKey } from './journal.js'
 import { levOfOrders, levLabel } from './levlog.js'
 
 const HOUR = 3600e3, DAY = 24 * HOUR
@@ -70,16 +72,15 @@ export function openJournal(ctx) {
   if (!_bound.has(ov)) { _bound.add(ov); ov.addEventListener('click', onClick); ov.addEventListener('change', onChange) }
   ov.style.display = 'flex'
   const key = ctx.isAll ? null : notesKey({ addr: ctx.addr, paperSlot: ctx.paperSlot })
-  if (!key) {
-    ov.innerHTML = head() + `<div class="jn-body jn-empty">${ctx.isAll
-      ? T('The journal is per account. Pick one account at the top of the app, then open it again.', 'El diario es por cuenta. Elige una cuenta arriba en la app y vuelve a abrirlo.')
-      : T('Connect a wallet or open a paper account to see its trades.', 'Conecta una wallet o abre una cuenta de papel para ver sus operaciones.')}</div>`
+  if (!key && !ctx.isAll) {
+    ov.innerHTML = head() + `<div class="jn-body jn-empty">${T('Connect a wallet or open a paper account to see its trades.', 'Conecta una wallet o abre una cuenta de papel para ver sus operaciones.')}</div>`
     return
   }
-  const trades = roundTrips(ctx.fills ?? [], { acct: ctx.paperSlot ? 'paper:' + ctx.paperSlot : ctx.addr }).reverse()
-  let notes = {}
-  try { notes = JSON.parse(localStorage.getItem(key) || '{}') || {} } catch {}
-  J = { key, trades, notes, calls: {}, ex: {}, view: 'trades', sel: null, range: 7, label: ctx.label ?? '', partial: !ctx.fillsFull, asked: new Set(), coinCandles: {},
+  const trades = (ctx.isAll ? roundTripsByAccount(ctx.fills) : roundTrips(ctx.fills ?? [], { acct: ctx.paperSlot ? 'paper:' + ctx.paperSlot : ctx.addr })).reverse()
+  const read = (k) => { try { return JSON.parse(localStorage.getItem(k) || '{}') || {} } catch { return {} } }
+  // All Accounts: every wallet's notes read together. Trade ids start with the wallet, so they never collide.
+  const notes = ctx.isAll ? Object.assign({}, ...[...new Set(trades.map(tr => tr.acct))].map(a => read(notesKey({ addr: a })))) : read(key)
+  J = { key, all: !!ctx.isAll, trades, notes, calls: {}, ex: {}, view: 'trades', sel: null, range: 7, label: ctx.label ?? '', partial: !ctx.fillsFull, asked: new Set(), coinCandles: {},
     // The leverage log's scope for this account (src/levlog.js): each paper account numbers its own orders.
     levScope: ctx.paperSlot ? 'paper:' + ctx.paperSlot : 'hl' }
   render()
@@ -90,7 +91,15 @@ function close() {
   if (ov) { ov.style.display = 'none'; ov.innerHTML = '' }
   J = null
 }
-function saveNotes() { try { localStorage.setItem(J.key, JSON.stringify(J.notes)) } catch {} }
+function saveNotes() {
+  try {
+    if (!J.all) return localStorage.setItem(J.key, JSON.stringify(J.notes))
+    // All Accounts: only the open trade's wallet is written, with that wallet's notes alone.
+    const addr = String(J.sel ?? '').split('|')[0], k = notesKey({ addr })
+    if (!k) return
+    localStorage.setItem(k, JSON.stringify(Object.fromEntries(Object.entries(J.notes).filter(([id]) => id.startsWith(addr + '|')))))
+  } catch {}
+}
 
 function head(sub = '') {
   return `<div class="jn-head"><span class="jn-title">${T('Trade Journal', 'Diario de operaciones')}${sub ? ` <span class="jn-dim">${esc(sub)}</span>` : ''}</span><button class="jn-x" data-jn="close" aria-label="${T('Close', 'Cerrar')}">×</button></div>`
@@ -126,7 +135,7 @@ function rowHtml(tr) {
   const o = oracleSide(tr, J.calls[tr.id])
   return `<button class="jn-row" data-jn="open" data-v="${esc(tr.id)}">
     <span class="jn-rl"><b>${esc(tr.coin)}</b> <span class="jn-side ${tr.side > 0 ? 'jn-pos' : 'jn-neg'}">${tr.side > 0 ? 'LONG' : 'SHORT'}${lv ? ' ' + (lv.mixed ? lv.max : lv.lev) + '×' : ''}</span>
-      <span class="jn-dim">${when(tr.t0)} · ${dur(tr.t1 - tr.t0)}</span>
+      <span class="jn-dim">${tr.acctLabel ? `<span class="jn-acct">${esc(tr.acctLabel)}</span> · ` : ''}${when(tr.t0)} · ${dur(tr.t1 - tr.t0)}</span>
       <span class="jn-chips">${tags.map(g => `<span class="jn-chip sm on">${esc(tagName(g))}</span>`).join('')}${o === 'with' || o === 'against' ? `<span class="jn-chip sm jn-or-${o}">🔮 ${o === 'with' ? T('with', 'a favor') : T('against', 'en contra')}</span>` : ''}</span></span>
     <span class="jn-rr ${cls(tr.pnl)}">${usd(tr.pnl)}</span>
   </button>`
@@ -156,7 +165,7 @@ function renderTrade(id) {
   ov.innerHTML = head(J.label) + `<div class="jn-body">
     <button class="jn-back" data-jn="back">‹ ${T('All trades', 'Todas')}</button>
     <div class="jn-tt"><b>${esc(tr.coin)}</b> <span class="jn-side ${tr.side > 0 ? 'jn-pos' : 'jn-neg'}">${tr.side > 0 ? 'LONG' : 'SHORT'}</span> <span class="jn-big ${cls(tr.pnl)}">${usd(tr.pnl)}</span></div>
-    <div class="jn-dim">${when(tr.t0)} → ${when(tr.t1)} · ${T('held', 'duración')} ${dur(tr.t1 - tr.t0)}</div>
+    <div class="jn-dim">${tr.acctLabel ? `<span class="jn-acct">${esc(tr.acctLabel)}</span> · ` : ''}${when(tr.t0)} → ${when(tr.t1)} · ${T('held', 'duración')} ${dur(tr.t1 - tr.t0)}</div>
     <div class="jn-chart" id="jnChart"><div class="jn-dim jn-loading">${T('Loading the chart…', 'Cargando el gráfico…')}</div></div>
     <div class="jn-cols">
       <div class="jn-card" id="jnNums">${numsHtml(tr)}</div>

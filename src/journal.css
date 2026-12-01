@@ -56,3 +56,5 @@
 .jn-in-tab .jn-head { padding-top: 12px; }
 .jn-in-tab .jn-x { display: none; }
 .jn-in-tab .jn-body, .jn-in-tab .jn-tabs { overflow: visible; max-width: none; }
+/* All Accounts: whose trade it is. */
+.jn-acct { color: var(--text, #e6e8ee); font-weight: 600; }
