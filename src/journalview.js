@@ -18,6 +18,7 @@ import { createChart, CandlestickSeries, createSeriesMarkers, LineStyle } from '
 import { infoClient, hip3Original } from './api.js'
 import { fmtPrice, fmtUSD } from './format.js'
 import { roundTrips, excursions, chartInterval, IV_MS, oracleSide, TAGS, review, notesKey } from './journal.js'
+import { levOfOrders, levLabel } from './levlog.js'
 
 const HOUR = 3600e3, DAY = 24 * HOUR
 const UP = '#00e5a0', DOWN = '#ff4d6d'
@@ -70,7 +71,9 @@ export function openJournal(ctx) {
   const trades = roundTrips(ctx.fills ?? [], { acct: ctx.paperSlot ? 'paper:' + ctx.paperSlot : ctx.addr }).reverse()
   let notes = {}
   try { notes = JSON.parse(localStorage.getItem(key) || '{}') || {} } catch {}
-  J = { key, trades, notes, calls: {}, ex: {}, view: 'trades', sel: null, range: 7, label: ctx.label ?? '', partial: !ctx.fillsFull, asked: new Set(), coinCandles: {} }
+  J = { key, trades, notes, calls: {}, ex: {}, view: 'trades', sel: null, range: 7, label: ctx.label ?? '', partial: !ctx.fillsFull, asked: new Set(), coinCandles: {},
+    // The leverage log's scope for this account (src/levlog.js): each paper account numbers its own orders.
+    levScope: ctx.paperSlot ? 'paper:' + ctx.paperSlot : 'hl' }
   render()
 }
 
@@ -105,11 +108,16 @@ function renderList() {
   </div>`
   askCalls(ts.slice(0, 60))
 }
+// The leverage SETTING its entry orders went in at, when this app placed them. Null otherwise.
+const levOfTrade = (tr) => levOfOrders(tr.entryOids, J.levScope)
+const levText = (lv) => lv.mixed ? `${lv.min}–${lv.max}× ${lv.cross ? T('cross', 'cruzado') : T('isolated', 'aislado')}` : levLabel(lv, T)
+
 function rowHtml(tr) {
   const tags = J.notes[tr.id]?.tags ?? []
+  const lv = levOfTrade(tr)
   const o = oracleSide(tr, J.calls[tr.id])
   return `<button class="jn-row" data-jn="open" data-v="${esc(tr.id)}">
-    <span class="jn-rl"><b>${esc(tr.coin)}</b> <span class="jn-side ${tr.side > 0 ? 'jn-pos' : 'jn-neg'}">${tr.side > 0 ? 'LONG' : 'SHORT'}</span>
+    <span class="jn-rl"><b>${esc(tr.coin)}</b> <span class="jn-side ${tr.side > 0 ? 'jn-pos' : 'jn-neg'}">${tr.side > 0 ? 'LONG' : 'SHORT'}${lv ? ' ' + (lv.mixed ? lv.max : lv.lev) + '×' : ''}</span>
       <span class="jn-dim">${when(tr.t0)} · ${dur(tr.t1 - tr.t0)}</span>
       <span class="jn-chips">${tags.map(g => `<span class="jn-chip sm on">${esc(tagName(g))}</span>`).join('')}${o === 'with' || o === 'against' ? `<span class="jn-chip sm jn-or-${o}">🔮 ${o === 'with' ? T('with', 'a favor') : T('against', 'en contra')}</span>` : ''}</span></span>
     <span class="jn-rr ${cls(tr.pnl)}">${usd(tr.pnl)}</span>
@@ -165,6 +173,7 @@ function numsHtml(tr) {
   return `
     ${kv(T('Entry → exit', 'Entrada → salida'), `${fmtPrice(tr.entryPx)} → ${tr.exitPx ? fmtPrice(tr.exitPx) : '—'}`)}
     ${kv(T('Largest size', 'Tamaño máximo'), `$${fmtUSD(tr.maxNotional, 0)}`)}
+    ${(() => { const lv = levOfTrade(tr); return kv(T('Leverage (setting)', 'Apalancamiento (ajuste)'), lv ? levText(lv) : `<span class="jn-dim">${T('not recorded', 'no registrado')}</span>`) })()}
     ${kv(T('Orders · fills', 'Órdenes · ejecuciones'), `${tr.orders} · ${tr.fills}`)}
     ${kv(T('Closed PnL · fees', 'PnL cerrado · comisiones'), `${usd(tr.gross)} · $${fmtUSD(tr.fees)}`)}
     ${kv(T('Worst against you', 'Peor en contra'), x ? `${pct(x.mae)} · ${usd(x.maeUsd, dp(x.maeUsd))}` : pend, x ? 'jn-neg' : '')}

@@ -283,6 +283,7 @@ import { sideOf as _tsSide, stopPrice as _tsStopPx, resolveSize as _tsSize,
 import { armedGuardKey, firedSummary } from './guardkey.js'
 import { guardPlan } from './guardplan.js'
 import { groupTrades, countTrades, closedTrades, tradeWindows } from './tradegroup.js'
+import { setLevScope, levOf as _levOf, levLabel as _levLabel } from './levlog.js'
 import { initSectorAlloc, loadSectorMeta, holdingsSectors, sectorAllocHtml, wireSectorAlloc } from './sectoralloc.js'
 import { flipPlan, flipOutcome } from './posflip.js'
 import { hideSmallOn, setHideSmall, splitSmall, hideSmallBar } from './spotsmall.js'
@@ -13290,6 +13291,11 @@ window.__openAgents = function() {
 window.__openMarketReplay = () => import('./mktreplayview.js').then(m => m.openReplay())
 // Trade Journal (src/journalview.js): handed the account and its fills, never `state` itself. The
 // combined view is not one account, so it is told so and asked to pick one.
+// The leverage log (src/levlog.js) is per paper account; real orders share Hyperliquid's ids.
+setLevScope(() => isPaper() ? 'paper:' + paperSlot() : 'hl')
+// A declaration, not a const: hoisted, so a render during start-up cannot reach it before it exists.
+function _levPill(oid) { const r = _levOf(oid); return r ? ` <span class="lev-pill" title="${_T('Leverage setting when this order was placed', 'Apalancamiento al colocar esta orden')}">${esc(_levLabel(r, _T))}</span>` : '' }
+
 // Explorer (src/explorerview.js): look up any account. Handed what it needs, never `state`.
 window.__openExplorer = (addr = null) => import('./explorerview.js').then(m => m.openExplorer({
   T: _T, addr,
@@ -21639,7 +21645,7 @@ function _mobVRenderContent(tick = false) {
         <div class="mob-v-row" style="cursor:pointer" onclick="window._mobVToggleRow('${id}')">
           ${_mobVCoinIcon(f.coin)}
           <div class="mob-v-row-info">
-            <div class="mob-v-row-name">${esc(_ocCoinLabel(f.coin))} <span class="${isBuy ? 'pos' : 'neg'}" style="font-size:11px;font-weight:500">${esc(f.side ?? '')}</span></div>
+            <div class="mob-v-row-name">${esc(_ocCoinLabel(f.coin))} <span class="${isBuy ? 'pos' : 'neg'}" style="font-size:11px;font-weight:500">${esc(f.side ?? '')}</span>${_levPill(f.oid)}</div>
             <div class="mob-v-row-sub">${esc(f.timeStr ?? '')}${f._acct ? ` <span class="acct-pill notranslate">${esc(f._acct)}</span>` : ''}</div>
           </div>
           <div class="mob-v-row-right">
@@ -26589,7 +26595,7 @@ function _mobRenderDetailHistory(el, coin) {
       return `<div>
         <div class="mob-v-row" style="cursor:pointer" onclick="window._mobVToggleRow('${id}')">
           <div class="mob-v-row-info">
-            <div class="mob-v-row-name"><span style="color:${isBuy?'var(--green)':'var(--red)'};font-weight:600">${f.side}</span> <span style="color:var(--muted);font-size:11px">${f.timeStr}</span></div>
+            <div class="mob-v-row-name"><span style="color:${isBuy?'var(--green)':'var(--red)'};font-weight:600">${f.side}</span>${_levPill(f.oid)} <span style="color:var(--muted);font-size:11px">${f.timeStr}</span></div>
             <div class="mob-v-row-sub">${fmtSize(f.sz)} @ $${fmtPrice(f.px)}</div>
           </div>
           <div class="mob-v-row-right">

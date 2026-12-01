@@ -867,9 +867,12 @@ export function paperOrder(params, coin, meta = {}) {
   const lev = _pendingLev[coin] ?? 5
 
   // Spot and outcome markets settle as balances; perps as margined positions.
-  const doFill = (atPx, feeBps) => spotLike
-    ? paperFillSpot({ coin, isBuy, sz, px: atPx })
-    : paperFill({ coin, isBuy, sz, px: atPx, leverage: lev, isIsolated: paperIsIsolated(coin), reduceOnly: !!o.r, feeBps })
+  // The fill carries its order's id, as a Hyperliquid fill does. It used to be stored with none
+  // (the id was only made up for the response), so nothing could match a paper fill to the order
+  // that made it — the leverage History shows (src/levlog.js) looks it up by exactly that.
+  const doFill = (atPx, feeBps, oid) => spotLike
+    ? paperFillSpot({ coin, isBuy, sz, px: atPx, oid })
+    : paperFill({ coin, isBuy, sz, px: atPx, leverage: lev, isIsolated: paperIsIsolated(coin), reduceOnly: !!o.r, feeBps, oid })
 
   // Market orders cross the spread, so they fill WORSE than mark — buys pay up,
   // sells receive less. Proportional to price, so the cost scales with size.
@@ -882,22 +885,26 @@ export function paperOrder(params, coin, meta = {}) {
   const crosses = isBuy ? px >= mark : px <= mark
   if (tif === 'Ioc') {
     if (!crosses) return err('IOC did not cross — no fill')
-    const r = doFill(slipped, PAPER_COSTS.takerBps)
+    const oid = s.nextOid
+    const r = doFill(slipped, PAPER_COSTS.takerBps, oid)
     if (!r.ok) return err(r.error)
+    s.nextOid = Math.max(s.nextOid, oid + 1)
     return {
       status: 'ok',
-      response: { type: 'order', data: { statuses: [{ filled: { totalSz: String(sz), avgPx: String(slipped), oid: s.nextOid++ } }] } },
+      response: { type: 'order', data: { statuses: [{ filled: { totalSz: String(sz), avgPx: String(slipped), oid } }] } },
     }
   }
 
   // GTC that already crosses fills immediately; otherwise it rests.
   if (crosses) {
     // A limit order priced through the market is aggressive too — same cost as a market order.
-    const r = doFill(slipped, PAPER_COSTS.takerBps)
+    const oid = s.nextOid
+    const r = doFill(slipped, PAPER_COSTS.takerBps, oid)
     if (!r.ok) return err(r.error)
+    s.nextOid = Math.max(s.nextOid, oid + 1)
     return {
       status: 'ok',
-      response: { type: 'order', data: { statuses: [{ filled: { totalSz: String(sz), avgPx: String(slipped), oid: s.nextOid++ } }] } },
+      response: { type: 'order', data: { statuses: [{ filled: { totalSz: String(sz), avgPx: String(slipped), oid } }] } },
     }
   }
 

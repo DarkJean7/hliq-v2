@@ -2,6 +2,7 @@ import { hlInfo as _hlInfo } from './hlbudget.js'
 import { accountHealth, healthClass, approxHealth } from './health.js'
 import { mtmDelta, mtmCarry } from './mtmbridge.js'
 import { groupTrades, countTrades } from './tradegroup.js'
+import { levOf, levLabel } from './levlog.js'
 import { monthNotesHtml, dayNotesHtml, noteDays, loadNotes, hydrateImages } from './calnotes.js'
 import { panelHtml as calChartPanel, drawMonthChart, drawDayChart, chartData as monthChartData,
          accumSeries as monthAccumSeries, maxDrawdown as curveDrawdown,
@@ -1847,7 +1848,7 @@ export function aggregateByHash(fills) {
     if (!groups.has(key)) {
       groups.set(key, { time: f.time, timeStr: f.timeStr, coin: f.coin, side: f.side,
         dir: f.dir, sz: 0, notional: 0, fee: 0, feeToken: f.feeToken, closedPnl: 0, hash: f.hash,
-        _acct: f._acct, _acctAddr: f._acctAddr })
+        oid: f.oid ?? null, _acct: f._acct, _acctAddr: f._acctAddr })
     }
     const g = groups.get(key)
     g.sz += f.sz; g.notional += f.notional; g.fee += f.fee; g.closedPnl += f.closedPnl
@@ -1897,6 +1898,15 @@ window.__ddShow = async function(eid) {
     up.textContent = (d.up.usd > 0 ? '+$' + fmtUSD(d.up.usd) : '$0.00') + ' (+' + d.up.pct.toFixed(2) + '%)'
     up.title = d.up.px ? 'Best unrealised point: $' + fmtPrice(d.up.px) + (d.up.at ? ' at ' + fmtTime(d.up.at) : '') : ''
   }
+}
+
+/**
+ * The leverage setting an order went in at, when this app placed it (src/levlog.js). Nothing for
+ * an order it did not record: Hyperliquid's fills carry no leverage, and a guess would read as fact.
+ */
+export function levPill(oid) {
+  const r = levOf(oid)
+  return r ? ` <span class="lev-pill" title="Leverage setting when this order was placed">${esc(levLabel(r))}</span>` : ''
 }
 
 export function renderTrades(fills) {
@@ -1970,7 +1980,7 @@ export function renderTrades(fills) {
         </div>
       </td>
       <td><b>${esc(_lbl(t.coin))}</b>${t._acct ? ` <span class="acct-pill notranslate">${esc(t._acct)}</span>` : ''}</td>
-      <td><span class="dir-badge ${_dirBadgeCls(dir)}">${esc(dir)}</span></td>
+      <td><span class="dir-badge ${_dirBadgeCls(dir)}">${esc(dir)}</span>${levPill(t.oid)}</td>
       <td>${sizeCell}</td>
       <td>$${fmtPrice(t.px)}</td>
       <td class="${hasPnl ? pnl.cls : 'muted'}" style="white-space:nowrap">${hasPnl ? pnl.text : '—'}${isMobile ? '' : shareBtn}</td>

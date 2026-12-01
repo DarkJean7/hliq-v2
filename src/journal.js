@@ -59,6 +59,7 @@ export function roundTrips(fills, { acct = '' } = {}) {
       tr.fees += fee; tr.cur = Math.abs(after); tr.maxSz = Math.max(tr.maxSz, tr.cur)
       tr.maxNotional = Math.max(tr.maxNotional, tr.cur * px)
       tr.orders.add(f.oid ?? f.tid ?? f.time); tr.fills++
+      if (f.oid != null) tr.entryOids.push(f.oid)
       continue
     }
     // Reducing, closing, or flipping through zero.
@@ -85,6 +86,7 @@ function start(f, side, sz, px, fee, acct) {
     entryN: sz * px, entrySz: sz, exitN: 0, exitSz: 0,
     cur: sz, maxSz: sz, maxNotional: sz * px, gross: 0, fees: fee,
     orders: new Set([f.oid ?? f.tid ?? f.time]), fills: 1,
+    entryOids: f.oid != null ? [f.oid] : [],    // the orders that built it: where its leverage is looked up
   }
 }
 function finish(tr) {
@@ -95,6 +97,7 @@ function finish(tr) {
     maxSz: tr.maxSz, maxNotional: tr.maxNotional,
     gross: tr.gross, fees: tr.fees, pnl: tr.gross - tr.fees,
     orders: tr.orders.size, fills: tr.fills,
+    entryOids: [...new Set(tr.entryOids)],
   }
 }
 

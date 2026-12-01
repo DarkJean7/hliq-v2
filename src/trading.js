@@ -1,6 +1,7 @@
 import { ExchangeClient, HttpTransport, InfoClient } from '@nktkas/hyperliquid'
 import { ethers } from 'ethers'
 import { isPaper, paperOrder, paperCancel, paperCancelMany, paperSetLeverage, paperAdjustMargin } from './paper.js'
+import { recordLev } from './levlog.js'
 
 let exchangeClient = null
 let walletAddress  = null
@@ -486,7 +487,9 @@ async function placeOrdersRaw({
       }, coin, { isSpot: _is, isOutcome: _io })
       statuses.push(...(last?.response?.data?.statuses ?? []))
     }
-    return orders.length === 1 ? last : { status: 'ok', response: { type: 'order', data: { statuses } } }
+    const out = orders.length === 1 ? last : { status: 'ok', response: { type: 'order', data: { statuses } } }
+    if (anyOpening && !_is && !_io) noteLev(out, orders, leverage, isIsolated)
+    return out
   }
 
   const client = _client(acct)
@@ -524,7 +527,16 @@ async function placeOrdersRaw({
   if (builderFeeEnabled && !isSpot) {
     params.builder = { b: '0x25A267e78F51A2E4Ddd6d4951b7f7Ed752891c38', f: 100 }
   }
-  return client.order(params)
+  const res = await client.order(params)
+  // The setting each opening order went in at, for History and the Trade Journal (src/levlog.js).
+  // Only where this call SET it: skipLevUpdate means the setting was not ours to know.
+  if (anyOpening && !skipLevUpdate && !isSpot && !isOutcome) noteLev(res, orders, leverage, isIsolated)
+  return res
+}
+
+// Never lets a bookkeeping failure touch the order: it has already been placed.
+function noteLev(res, orders, leverage, isIsolated) {
+  try { recordLev({ res, opens: orders.map(o => !o.reduceOnly), lev: leverage, cross: !isIsolated }) } catch {}
 }
 
 async function placeOrderRaw({
