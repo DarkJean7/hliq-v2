@@ -91,6 +91,15 @@ ok('it opens in its pane, the width of the other tabs', jw > 0 && Math.abs(jw - 
 await shoot('desk-journal')
 ok('not as a layer, no ×', await p.evaluate(() => !document.getElementById('journalOverlay') && getComputedStyle(document.querySelector('#deskJournal .jn-x')).display === 'none'))
 
+console.log('\n-- Explorer as a tab --')
+// "fix explorer tab size in desktop. make it like the others": it opened full screen over the page.
+await click('Explorer')
+await until('explorer', () => p.evaluate(() => document.getElementById('deskExplorer').childElementCount > 0))
+const xw = await paneW('tab-explorer')
+ok('it opens in its pane, the width of the other tabs', xw > 0 && Math.abs(xw - refW) < 2, [xw, refW])
+await shoot('desk-explorer')
+ok('not as a layer, no ×', await p.evaluate(() => !document.getElementById('explorerOverlay') && getComputedStyle(document.querySelector('#deskExplorer .ex-x')).display === 'none'))
+
 // Opening it twice is what put it full screen over the page: the module replaced main.js's opener.
 ok('never a full-screen layer on desktop, however many times it is opened', await p.evaluate(() => { const o = document.getElementById('replayOverlay'); return !o || getComputedStyle(o).display === 'none' }))
 

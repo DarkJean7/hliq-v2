@@ -8910,6 +8910,7 @@ function switchTab(name, btn) {
   // not visible (no account loaded), and these would take it over.
   if (name === 'forest')  window.__openMarketReplay(document.getElementById('deskForest'))
   if (name === 'journal') window.__openJournal(document.getElementById('deskJournal'))
+  if (name === 'explorer') window.__openExplorer(null, document.getElementById('deskExplorer'))
   // Replay has no tab of its own on desktop any more -- it renders inside Portfolio,
   // which is the thing it replays. The mobile shell still routes 'replay' as a tab, so
   // both names are honoured here.
@@ -13304,8 +13305,8 @@ setLevScope(() => isPaper() ? 'paper:' + paperSlot() : 'hl')
 function _levPill(oid) { const r = _levOf(oid); return r ? ` <span class="lev-pill" title="${_T('Leverage setting when this order was placed', 'Apalancamiento al colocar esta orden')}">${esc(_levLabel(r, _T))}</span>` : '' }
 
 // Explorer (src/explorerview.js): look up any account. Handed what it needs, never `state`.
-window.__openExplorer = (addr = null) => import('./explorerview.js').then(m => m.openExplorer({
-  T: _T, addr,
+window.__openExplorer = (addr = null, host = null) => import('./explorerview.js').then(m => m.openExplorer({
+  T: _T, addr, host: host instanceof Element ? host : null,
   saved: () => WM.load(),
   allMetas: state.allMetas ?? null,
   visit: (a) => window.__lbVisitWallet?.(a),

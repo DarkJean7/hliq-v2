@@ -81,18 +81,38 @@ export function openExplorer(c = {}) {
   T = c.T ?? T
   document.getElementById('mobMoreDrawer')?.classList.remove('open')
   document.getElementById('mobMoreBackdrop')?.classList.remove('open')
-  if (!ov) {
-    ov = document.createElement('div')
-    ov.id = 'explorerOverlay'
-    ov.className = 'ex-ov'
-    document.body.appendChild(ov)
-    ov.addEventListener('click', onClick)
-    ov.addEventListener('input', onInput)
-    ov.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.id === 'exQ') { e.preventDefault(); go(e.target.value) } })
+  // c.host: a desktop tab pane, the size of every other tab, no ×. Coming back to the tab finds
+  // what was left there (a profile stays open). Without one (the phone) it opens full screen.
+  if (c.host instanceof Element) {
+    const again = ov === c.host && c.host.childElementCount > 0 && !c.addr
+    ov = c.host
+    ov.classList.add('ex-ov', 'ex-in-tab')
+    bind(ov)
+    ov.style.display = 'flex'
+    if (again) return
+  } else {
+    if (!ov || ov.classList.contains('ex-in-tab')) {
+      ov = document.getElementById('explorerOverlay')
+      if (!ov) {
+        ov = document.createElement('div')
+        ov.id = 'explorerOverlay'
+        ov.className = 'ex-ov'
+        document.body.appendChild(ov)
+      }
+    }
+    bind(ov)
+    ov.style.display = 'flex'
   }
-  ov.style.display = 'flex'
   if (c.addr && isAddr(c.addr)) return openProfile(c.addr)
   renderSearch()
+}
+const _bound = new WeakSet()
+function bind(el) {
+  if (_bound.has(el)) return
+  _bound.add(el)
+  el.addEventListener('click', onClick)
+  el.addEventListener('input', onInput)
+  el.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.id === 'exQ') { e.preventDefault(); go(e.target.value) } })
 }
 function close() { destroyChart(); if (ov) { ov.style.display = 'none'; ov.innerHTML = '' } view.addr = null }
 function head(back = false) {

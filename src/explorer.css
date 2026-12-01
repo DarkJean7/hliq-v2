@@ -69,3 +69,9 @@
 .ex-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
 .ex-btn { flex: 1 1 140px; text-align: center; background: var(--panel-2, #151922); border: 1px solid var(--border, #222); color: var(--fg, #e6e8ee); border-radius: 12px; padding: 11px 12px; font-size: 13.5px; font-weight: 700; cursor: pointer; text-decoration: none; }
 @media (max-width: 420px) { .ex-tr { grid-template-columns: 52px 1fr auto; } .ex-tr > span:nth-child(3) { display: none; } }
+
+/* A desktop tab: in the page, the width of every other tab, no ×. */
+.ex-ov.ex-in-tab { position: relative; inset: auto; z-index: auto; display: flex; background: transparent; min-height: 60vh; border: 1px solid var(--border, #222); border-radius: 14px; }
+.ex-in-tab .ex-head { padding-top: 12px; }
+.ex-in-tab .ex-x { display: none; }
+.ex-in-tab .ex-body { overflow: visible; max-width: none; }
