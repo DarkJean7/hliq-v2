@@ -76,3 +76,8 @@
 .rp-hwho { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rp-hpnl { grid-row: span 2; align-self: center; text-align: right; font-weight: 700; }
 .rp-botwhy { display: block; font-size: 11.5px; margin-top: 2px; }
+/* In a desktop tab pane: the size of every other tab, scrolled with the page, no ×. */
+.rp-ov.rp-in-tab { position: relative; inset: auto; z-index: auto; display: flex; background: transparent; min-height: 60vh; border: 1px solid var(--border, #222); border-radius: 14px; }
+.rp-in-tab .rp-head { padding-top: 12px; }
+.rp-in-tab .rp-x { display: none; }
+.rp-in-tab .rp-body { overflow: visible; max-width: none; }

@@ -60,21 +60,41 @@ async function maxLevOf(coin) {
   return maxLevIn(_meta, coin)
 }
 
-export function openReplay() {
+/**
+ * opts.host: a desktop tab pane to draw into ("make the infinite forest and the trade journal match
+ * the size of the other tabs in desktop"). Without one (the phone), it opens full screen over the
+ * page. In a pane there is no × (the tab bar is how you leave), and coming back to the tab finds
+ * the run where it was, paused: switchTab calls __forestPause on the way out.
+ */
+let _bound = new WeakSet(), _visBound = false
+export function openReplay(opts = {}) {
   document.getElementById('mobMoreDrawer')?.classList.remove('open')
   document.getElementById('mobMoreBackdrop')?.classList.remove('open')
-  if (!ov) {
-    ov = document.createElement('div')
-    ov.id = 'replayOverlay'
-    ov.className = 'rp-ov'
-    document.body.appendChild(ov)
-    ov.addEventListener('click', onClick)
-    ov.addEventListener('change', onChange)
-    document.addEventListener('visibilitychange', () => { if (document.hidden && run?.playing) pause() })
+  // The pane itself, or { host }: either way an Element, else full screen.
+  const host = opts instanceof Element ? opts : opts?.host instanceof Element ? opts.host : null
+  if (host) {
+    const again = ov === host && host.childElementCount > 0
+    ov = host
+    ov.classList.add('rp-ov', 'rp-in-tab')
+    if (!_bound.has(ov)) { _bound.add(ov); ov.addEventListener('click', onClick); ov.addEventListener('change', onChange) }
+    if (again) { if (run && !run.done && series) chart?.timeScale().fitContent(); return }
+  } else {
+    if (!ov || ov.classList.contains('rp-in-tab')) {
+      ov = document.getElementById('replayOverlay')
+      if (!ov) {
+        ov = document.createElement('div')
+        ov.id = 'replayOverlay'
+        ov.className = 'rp-ov'
+        document.body.appendChild(ov)
+      }
+      if (!_bound.has(ov)) { _bound.add(ov); ov.addEventListener('click', onClick); ov.addEventListener('change', onChange) }
+    }
   }
+  if (!_visBound) { _visBound = true; document.addEventListener('visibilitychange', () => { if (document.hidden && run?.playing) pause() }) }
   ov.style.display = 'flex'
   renderSetup()
 }
+window.__forestPause = () => { if (run?.playing) pause() }
 
 function close() {
   stop()
@@ -635,4 +655,5 @@ function end() {
   chart.timeScale().fitContent()
 }
 
-window.__openMarketReplay = openReplay
+// window.__openMarketReplay is main.js's, which loads this module first. Overwriting it here made
+// the second open of the desktop tab land full screen over the page.

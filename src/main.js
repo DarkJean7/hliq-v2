@@ -8878,6 +8878,7 @@ function switchTab(name, btn) {
   if (name === 'analysis') { _pulseSeg = 'analysis'; name = 'pulse' }
   if (_activeTab === 'outcomes' && name !== 'outcomes') _stopOcCountdown()
   if (name !== 'replay') _repLeave()
+  if (_activeTab === 'forest' && name !== 'forest') window.__forestPause?.()   // a run does not play on unseen
   _stopTabTimers()
   _activeTab = name
   _deskCatchUp()   // panels skipped while a self-contained tab was open (_deskOffscreen)
@@ -8904,6 +8905,11 @@ function switchTab(name, btn) {
   }
 
   if (name === 'allocation') _mobVRenderAllocation(_viewHost('deskAlloc'))
+  // Infinite Forest and the Trade Journal, mounted in their panes rather than over the page.
+  // Their own panes, never _viewHost: that falls back to the phone's container when the pane is
+  // not visible (no account loaded), and these would take it over.
+  if (name === 'forest')  window.__openMarketReplay(document.getElementById('deskForest'))
+  if (name === 'journal') window.__openJournal(document.getElementById('deskJournal'))
   // Replay has no tab of its own on desktop any more -- it renders inside Portfolio,
   // which is the thing it replays. The mobile shell still routes 'replay' as a tab, so
   // both names are honoured here.
@@ -13288,7 +13294,8 @@ window.__openAgents = function() {
 }
 
 // Infinite Forest (was Market Replay): its own module, loaded the first time it is opened (src/mktreplayview.js).
-window.__openMarketReplay = () => import('./mktreplayview.js').then(m => m.openReplay())
+// host: the desktop pane (switchTab 'forest'); none on the phone, where it opens full screen.
+window.__openMarketReplay = (host = null) => import('./mktreplayview.js').then(m => m.openReplay({ host }))
 // Trade Journal (src/journalview.js): handed the account and its fills, never `state` itself. The
 // combined view is not one account, so it is told so and asked to pick one.
 // The leverage log (src/levlog.js) is per paper account; real orders share Hyperliquid's ids.
@@ -13304,7 +13311,8 @@ window.__openExplorer = (addr = null) => import('./explorerview.js').then(m => m
   visit: (a) => window.__lbVisitWallet?.(a),
   copy: (a, name) => window.__lbCopyTrade?.(a, name || a.slice(0, 6) + '…' + a.slice(-4)),
 }))
-window.__openJournal = () => import('./journalview.js').then(m => m.openJournal({
+window.__openJournal = (host = null) => import('./journalview.js').then(m => m.openJournal({
+  host: host instanceof Element ? host : null,
   addr: isPaper() ? null : state.addr,
   paperSlot: isPaper() ? paperSlot() : null,
   isAll: !!state.isAllAccounts,

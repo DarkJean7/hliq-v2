@@ -48,18 +48,26 @@ let J = null          // { key, trades, notes, calls, ex, view, sel, range, acct
 /**
  * ctx: { addr, paperSlot, isAll, fills, fillsFull, label, T }
  */
+const _bound = new WeakSet()
 export function openJournal(ctx) {
   T = ctx.T ?? T
   document.getElementById('mobMoreDrawer')?.classList.remove('open')
   document.getElementById('mobMoreBackdrop')?.classList.remove('open')
-  if (!ov) {
-    ov = document.createElement('div')
-    ov.id = 'journalOverlay'
-    ov.className = 'jn-ov'
-    document.body.appendChild(ov)
-    ov.addEventListener('click', onClick)
-    ov.addEventListener('change', onChange)
+  // ctx.host: a desktop tab pane, the size of every other tab, no ×. Without one (the phone) it
+  // opens full screen. Each open reads the account's fills afresh, so it is always current.
+  if (ctx.host instanceof Element) {
+    ov = ctx.host
+    ov.classList.add('jn-ov', 'jn-in-tab')
+  } else if (!ov || ov.classList.contains('jn-in-tab')) {
+    ov = document.getElementById('journalOverlay')
+    if (!ov) {
+      ov = document.createElement('div')
+      ov.id = 'journalOverlay'
+      ov.className = 'jn-ov'
+      document.body.appendChild(ov)
+    }
   }
+  if (!_bound.has(ov)) { _bound.add(ov); ov.addEventListener('click', onClick); ov.addEventListener('change', onChange) }
   ov.style.display = 'flex'
   const key = ctx.isAll ? null : notesKey({ addr: ctx.addr, paperSlot: ctx.paperSlot })
   if (!key) {

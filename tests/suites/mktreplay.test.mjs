@@ -139,7 +139,7 @@ console.log('\n-- the view keeps the day hidden until the end --')
   t('a replay never touches the paper account: no paper writes imported', !/paperStore|paperSave|recordFill/.test(v))
   t('funding it could not load is shown as unavailable, not as zero', v.includes("r.funding == null ? T('unavailable'"))
   const m = fs.readFileSync('src/main.js', 'utf8')
-  t('main.js only loads it on demand', m.includes("window.__openMarketReplay = () => import('./mktreplayview.js')"))
+  t('main.js only loads it on demand', m.includes("window.__openMarketReplay = (host = null) => import('./mktreplayview.js')"))
 }
 
 console.log('\n-- maximum leverage is the coin\'s, from Hyperliquid --')

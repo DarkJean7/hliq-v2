@@ -81,7 +81,8 @@ console.log('\n-- the screen --')
   t('it says what differs from live (one coin; no order book for the Oracle)', v.includes('here its rule is applied to') && v.includes('without the order book'))
   t('renamed: Infinite Forest', v.includes("T('Infinite Forest', 'Bosque Infinito')") && !v.includes("T('Market Replay'"))
   const h = fs.readFileSync('index.html', 'utf8')
-  t('and in the menus', (h.match(/Infinite Forest/g) ?? []).length === 3 && !/>Market Replay</.test(h))
+  // A tab on desktop now (the menu and the sidebar), full screen from the phone's More.
+  t('and in the menus', />Infinite Forest<\/button>/.test(h) && /<span>Infinite Forest<\/span>/.test(h) && h.includes(`onclick="switchTab('forest',this)">Infinite Forest`) && !/>Market Replay</.test(h))
 }
 
 console.log(`\n${pass} passed, ${fail} failed`)

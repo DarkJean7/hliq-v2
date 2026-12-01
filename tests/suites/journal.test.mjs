@@ -118,9 +118,14 @@ console.log('\n-- the screen --')
   t('reads go through the metered client', v.includes('infoClient.candleSnapshot({ coin: hip3Original(coin)'))
   t('a HIP-3 coin is asked for by its exchange name', v.includes('hip3Original(tr.coin)'))
   const m = fs.readFileSync('src/main.js', 'utf8')
-  t('main.js hands it the account and the fills, loaded on demand', m.includes("window.__openJournal = () => import('./journalview.js')") && m.includes('fills: state.fills ?? []'))
+  t('main.js hands it the account and the fills, loaded on demand', m.includes("window.__openJournal = (host = null) => import('./journalview.js')") && m.includes('fills: state.fills ?? []'))
   const h = fs.readFileSync('index.html', 'utf8')
-  t('in More, the sidebar and the desktop menu', (h.match(/window\.__openJournal\(\)/g) ?? []).length === 3)
+  // Desktop opened it over the page until "make the infinite forest and the trade journal match the
+  // size of the other tabs in desktop": the menu and the sidebar now switch to its tab; the phone's
+  // More still opens it full screen.
+  t('full screen from the phone\'s More', (h.match(/window\.__openJournal\(\)/g) ?? []).length === 1)
+  t('a tab on desktop: the menu and the sidebar', /onclick="switchTab\('journal',this\)">Trade Journal/.test(h) && h.includes(`onclick="switchTab('journal',null);setSidebarActive(this)"`) && h.includes('id="tab-journal"'))
+  t('mounted in its own pane, never the phone\'s container', m.includes("if (name === 'journal') window.__openJournal(document.getElementById('deskJournal'))"))
 }
 
 console.log(`\n${pass} passed, ${fail} failed`)
