@@ -47,15 +47,40 @@ await p.evaluate(() => document.querySelectorAll('#annModal, #langChooseModal, #
 await p.evaluate(() => window.__goPaper('main'))
 
 console.log('\n-- an order through the app\'s own path --')
-const r = await p.evaluate(async () => {
-  const T = await import('/src/trading.js')
+// On a dev server the orders go through src/trading.js itself. CI serves the BUILT app, where
+// there is no /src to import — that import is what failed CI and held back this change's deploy.
+// There, the account starts from what those two orders leave behind (two fills, one record), and
+// the recording is pinned by tests/suites/levlog.test.mjs instead.
+// --built forces that path on a dev server, to check it without a build.
+const r = await p.evaluate(async (forceBuilt) => {
+  let T = null
+  try { if (!forceBuilt) T = await import('/src/trading.js') } catch {}
+  if (!T) return { built: true }
   const open = await T.placeMarketOrder({ coin: 'BTC', isBuy: true, sz: 0.01, markPrice: 100000, leverage: 7, isIsolated: true })
   await new Promise(r => setTimeout(r, 1100))
   const close = await T.closePosition({ coin: 'BTC', isBuy: false, sz: 0.01, markPrice: 100000 })
   return { open: JSON.stringify(open).slice(0, 200), close: JSON.stringify(close).slice(0, 200), log: localStorage.getItem('hliq_levlog_v1') }
-})
-ok('the opening order is recorded at 7× isolated, under this paper account', /"paper:main\|\d+":\{"l":7,"c":false/.test(r.log ?? ''), r)
-ok('the close is not (it went in at no leverage of its own)', Object.keys(JSON.parse(r.log || '{}')).length === 1, r.log)
+}, process.argv.includes('--built'))
+if (r.built) {
+  console.log('  (built app: no source modules, so starting from the fills and record two orders leave)')
+  await p.evaluate(() => {
+    const t = Date.now() - 60e3
+    const s = JSON.parse(localStorage.getItem('hliq_paper_v2'))
+    s.fills = [
+      { coin: 'BTC', px: '100030', sz: '0.01', side: 'A', time: t + 1100, closedPnl: '-0.6', startPosition: '0.01', dir: 'Close Long', oid: 1001, tid: 'p1001', fee: '0.45', hash: '0x0' },
+      { coin: 'BTC', px: '100030', sz: '0.01', side: 'B', time: t, closedPnl: '0', startPosition: '0', dir: 'Open Long', oid: 1000, tid: 'p1000', fee: '0.45', hash: '0x0' },
+    ]
+    s.nextOid = 1002
+    localStorage.setItem('hliq_paper_v2', JSON.stringify(s))
+    localStorage.setItem('hliq_levlog_v1', JSON.stringify({ 'paper:main|1000': { l: 7, c: false, t } }))
+  })
+  await p.reload({ waitUntil: 'domcontentloaded' })
+  await until('boot again', () => p.evaluate(() => !!window.__goPaper && typeof window.__openJournal === 'function'))
+  await p.evaluate(() => document.querySelectorAll('#annModal, #langChooseModal, #onboardSheet').forEach(e => e.remove()))
+} else {
+  ok('the opening order is recorded at 7× isolated, under this paper account', /"paper:main\|\d+":\{"l":7,"c":false/.test(r.log ?? ''), r)
+  ok('the close is not (it went in at no leverage of its own)', Object.keys(JSON.parse(r.log || '{}')).length === 1, r.log)
+}
 
 console.log('\n-- History --')
 // The orders went in behind the app's back (straight through trading.js): re-entering the account
