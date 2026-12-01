@@ -13290,6 +13290,14 @@ window.__openAgents = function() {
 window.__openMarketReplay = () => import('./mktreplayview.js').then(m => m.openReplay())
 // Trade Journal (src/journalview.js): handed the account and its fills, never `state` itself. The
 // combined view is not one account, so it is told so and asked to pick one.
+// Explorer (src/explorerview.js): look up any account. Handed what it needs, never `state`.
+window.__openExplorer = (addr = null) => import('./explorerview.js').then(m => m.openExplorer({
+  T: _T, addr,
+  saved: () => WM.load(),
+  allMetas: state.allMetas ?? null,
+  visit: (a) => window.__lbVisitWallet?.(a),
+  copy: (a, name) => window.__lbCopyTrade?.(a, name || a.slice(0, 6) + '…' + a.slice(-4)),
+}))
 window.__openJournal = () => import('./journalview.js').then(m => m.openJournal({
   addr: isPaper() ? null : state.addr,
   paperSlot: isPaper() ? paperSlot() : null,
