@@ -1,0 +1,124 @@
+/**
+ * Oracle 3.0: Oracle 1.0 (src/agents.js) with profit-taking. Nothing of Oracle 2.0 in it.
+ *
+ * "i like how oracle 1.0 bot is trading … what i think oracle 1.0 has to improve is reducing size in
+ * very profitable positions and maybe finding another better fitable play … it has a position with
+ * +$115 in a starting account equity of $1000 … maybe the position could be reduced to 25%, 50% …
+ * depending the signals … the account has reached almost 20% but now is at ~8%."
+ *
+ * Entries and exits are 1.0's, unchanged: the 3 strongest 24h calls (score 40+), stop at two of the
+ * call's expected moves, out when the call fades below 15 or flips. What is new is what happens to
+ * a position that is WORKING, measured the way the request measured it — its profit as a share of
+ * the account:
+ *
+ *   step 1  at +5% of the account   take a quarter off, and the stop goes to break-even
+ *   step 2  at +10%                 take another part off, and the stop locks half the best profit
+ *   step 3  at +15%                 take another part off, and the stop locks 60% of it
+ *
+ * How much "a part" is depends on the signals, as asked: a quarter while the 24h call is still as
+ * strong as an entry (40+), half once it has faded (15–40, still kept by 1.0's rule), and half when
+ * the Oracle's 1-hour call has turned against the position. Each step is taken once per position.
+ *
+ * The margin a trim frees is what "another better fitable play" runs on: a fourth slot opens, at
+ * the size of a third of the account (capped by what is free, agentrunner.js), and only for a call
+ * of 50 or more — so the room winners give back goes to a strong call, not to whatever is next.
+ */
+const HOUR = 3600e3
+
+export const ORACLE3 = {
+  steps: [{ at: 0.05, lock: 0 }, { at: 0.10, lock: 0.5 }, { at: 0.15, lock: 0.6 }],
+  strong: 40,          // a call at least this strong is "still an entry": trim small
+  small: 0.25, big: 0.5,
+  against: 40,         // a 1h call this strong the other way counts as turning against
+  fourth: 50,          // the fourth slot is for calls this strong
+  risk: 0.05,          // a new position may lose at most this share of the account at its stop
+}
+
+export function makeOracle3(P = ORACLE3) {
+  return {
+    id: 'oracle3', name: 'Oracle 3.0', color: '#22d3ee', lev: 2, max: 4, slots: 3, every: HOUR, uses: ['readings', 'fast'],
+    blurb: ['Oracle 1.0 with profit-taking. Same entries and exits (the 3 strongest 24h calls, score 40+), but a winner is scaled out as it grows: at +5%, +10% and +15% of the account it takes a quarter off while the call is still strong, half once it fades or the 1-hour call turns against it, and the stop follows — break-even first, then half of the best profit. The freed margin can open a 4th position, only on a call of 50 or more.',
+            'El Oráculo 1.0 con toma de ganancias. Mismas entradas y salidas (las 3 lecturas de 24 h más fuertes, 40+), pero una ganadora se reduce a medida que crece: a +5%, +10% y +15% de la cuenta quita un cuarto si la lectura sigue fuerte, la mitad si se debilita o la lectura de 1 h se vuelve en contra, y el stop la sigue — primero a precio de entrada, luego a la mitad de la mejor ganancia. El margen liberado puede abrir una 4.ª posición, solo con lectura de 50 o más.'],
+    decide(ctx) {
+      const fresh = Object.entries(ctx.readings ?? {}).filter(([, r]) => r && Number.isFinite(r.score) && ctx.now - r.t < 6 * HOUR)
+      if (!fresh.length) return null
+      const R = Object.fromEntries(fresh)
+      const eq = ctx.equity
+      const keep = []
+      for (const h of ctx.held ?? []) {
+        const r = R[h.coin]
+        if (!r) { keep.push({ coin: h.coin, side: h.side, why: 'no fresh call: kept' }); continue }   // unknown ≠ faded
+        const s = h.side === 'long' ? r.score : -r.score
+        if (s < 15) continue                                                                        // 1.0's exit
+        const k = { coin: h.coin, side: h.side, why: `call still ${r.score > 0 ? '+' : ''}${r.score}` }
+        const plan = scaleOut(h, s, ctx.fast?.[h.coin], eq, P, ctx.now)
+        if (plan) Object.assign(k, plan)
+        keep.push(k)
+      }
+      const strong = (n) => fresh.filter(([, r]) => Math.abs(r.score) >= n).sort((a, b) => Math.abs(b[1].score) - Math.abs(a[1].score))
+      const entry = ([coin, r]) => {
+        const stopPct = Math.min(15, Math.max(3, 200 * (r.sigma || 0.03)))
+        // A third of the account, as 1.0 sizes it (the 4th slot is not a quarter of everything) —
+        // but never so much that the stop loses more than `risk` of the account. 1.0 sizes a call
+        // with a 15% stop like one with a 5% stop: SOPH and CRDO each risked ~10% of the account,
+        // and they, not the winner, are where the run from +19% back to +8% went.
+        const third = eq * 0.98 * this.lev / this.slots
+        const notional = !(eq > 0) ? undefined : P.risk ? Math.min(third, P.risk * eq / (stopPct / 100)) : third
+        return { coin, side: r.score > 0 ? 'long' : 'short', stopPct, notional, why: `Oracle 24h call ${r.score > 0 ? '+' : ''}${r.score}` }
+      }
+      const out = fill(keep, strong(40).map(entry), this.slots, ctx)
+      // The 4th: only when a trim has freed the room (the runner caps it by free margin) and only strong.
+      const trimmed = (ctx.held ?? []).some(h => (h.tier ?? 0) > 0 && out.some(o => o.coin === h.coin))
+      if (trimmed && out.length >= this.slots && out.length < this.max) return fill(out, strong(P.fourth).map(entry), this.max, ctx)
+      return out
+    },
+  }
+}
+
+function fill(keep, fresh, max, ctx) {
+  const out = [...keep].slice(0, Math.max(max, keep.length))
+  const have = new Set(out.map(x => x.coin))
+  for (const f of fresh) {
+    if (out.length >= max) break
+    if (have.has(f.coin) || (ctx.cool?.[f.coin] ?? 0) > ctx.now) continue
+    out.push(f); have.add(f.coin)
+  }
+  return out
+}
+
+/**
+ * What to do with a position that is working: { trim: { frac, tier, why }, stopPx } or null.
+ * h: { side, entryPx, mark, upnl, peakUpnl, tier } (agentrunner.js fills these in); s: the 24h
+ * call's score on the position's side; fast: the 1h call; eq: the account's equity.
+ */
+export function scaleOut(h, s, fast, eq, P = ORACLE3, now = Date.now()) {
+  if (!(eq > 0) || !(h.entryPx > 0) || !(h.mark > 0)) return null
+  const long = h.side === 'long', dir = long ? 1 : -1
+  // Measured on the size it OPENED at: after a trim the rest is smaller, and a step measured on what
+  // is left would need a bigger move each time. "+$115 on a $1,000 account" is the move × the size.
+  const sz0 = Math.abs(h.sz0 ?? h.szi ?? 0)
+  if (!(sz0 > 0)) return null
+  const move = dir * (h.mark - h.entryPx)
+  const share = move * sz0 / eq
+  const bestPx = h.bestPx > 0 ? (long ? Math.max(h.bestPx, h.mark) : Math.min(h.bestPx, h.mark)) : h.mark
+  const out = {}
+  const tier = h.tier ?? 0
+  const next = P.steps[tier]
+  const f1 = fast && Number.isFinite(fast.score) && now - (fast.t ?? 0) < 3 * HOUR ? dir * fast.score : null
+  if (next && share >= next.at) {
+    const against = f1 != null && f1 <= -P.against
+    const frac = s >= P.strong && !against ? P.small : P.big
+    const reason = against ? `1h call turned against (${fast.score > 0 ? '+' : ''}${fast.score})` : s >= P.strong ? `call still strong` : `call faded`
+    out.trim = { frac, tier: tier + 1, why: `+${(share * 100).toFixed(1)}% of the account: ${Math.round(frac * 100)}% off, ${reason}` }
+  }
+  // The stop follows the steps taken (and the one being taken now): break-even at the first, then a
+  // share of the best move seen. agentrunner.js only ever tightens it, never past the mark.
+  const done = out.trim ? out.trim.tier : tier
+  if (done > 0) {
+    const px = h.entryPx + P.steps[done - 1].lock * (bestPx - h.entryPx)
+    if (long ? px < h.mark : px > h.mark) out.stopPx = px
+  }
+  return Object.keys(out).length ? out : null
+}
+
+export const oracle3 = makeOracle3()

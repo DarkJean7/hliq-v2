@@ -24,6 +24,7 @@ import { randomBytes } from 'node:crypto'
 import { AGENTS, planOf, sizeFor, maxDrawdown, thin } from './agents.js'
 import { marketFor } from './paperhost.js'
 import { splitAdjusted, AGENTS_V2 } from './agents2.js'
+import { oracle3 } from './oracle3.js'
 import { rektAgent, cleanConfig, initLearn } from './rekt.js'
 import { maxRunupPct } from './runup.js'
 import { tradeWindows } from './tradegroup.js'
@@ -52,7 +53,8 @@ const sideOf = (szi) => (szi > 0 ? 'long' : 'short')
  *   oracleDir: the logger's per-market candle files
  */
 // Bot Pit 2.0 runs beside v1, each on its own $1,000 (src/agents2.js), so every card is a comparison.
-export const ALL_AGENTS = [...AGENTS, ...AGENTS_V2, rektAgent]
+// Oracle 3.0 is 1.0 with profit-taking (src/oracle3.js), on its own $1,000 like the rest.
+export const ALL_AGENTS = [...AGENTS, ...AGENTS_V2, oracle3, rektAgent]
 
 export function createAgentRunner({ dir, paperHost, post, readings = () => ({}), fastReadings = () => ({}), oracleDir, now = () => Date.now(), log = console, agents = ALL_AGENTS, rng = Math.random }) {
   mkdirSync(dir, { recursive: true })
@@ -135,7 +137,19 @@ export function createAgentRunner({ dir, paperHost, post, readings = () => ({}),
   function reconcile(P, a, as) {
     const t = now()
     const pos = P.paperStore().positions.filter(p => p.szi)
-    const heldNow = pos.map(p => ({ coin: p.coin, side: sideOf(p.szi), openedAt: as.held.find(h => h.coin === p.coin)?.openedAt ?? t }))
+    // What a bot that scales out needs (src/oracle3.js): the entry, the mark, the size it opened at,
+    // the best price since, and how many profit steps it has taken. Kept across runs in as.held.
+    const heldNow = pos.map(p => {
+      const was = as.held.find(h => h.coin === p.coin && h.side === sideOf(p.szi))
+      const mark = P.paperMark(p.coin), long = p.szi > 0
+      const best = was?.bestPx > 0 && mark > 0 ? (long ? Math.max(was.bestPx, mark) : Math.min(was.bestPx, mark)) : (mark > 0 ? mark : null)
+      return {
+        coin: p.coin, side: sideOf(p.szi), openedAt: was?.openedAt ?? t,
+        entryPx: Number(p.entryPx), mark, szi: Number(p.szi),
+        upnl: mark > 0 ? Number(p.szi) * (mark - Number(p.entryPx)) : null,
+        sz0: was?.sz0 ?? Math.abs(Number(p.szi)), bestPx: best, tier: was?.tier ?? 0,
+      }
+    })
     for (const h of as.held) {
       if (heldNow.some(x => x.coin === h.coin && x.side === h.side)) continue
       // Gone while nothing here closed it: the stop (or liquidation) on the server tick.
@@ -183,6 +197,27 @@ export function createAgentRunner({ dir, paperHost, post, readings = () => ({}),
       }
       // Closed here, not stopped: the next reconcile must not read them as stop-outs.
       as.held = as.held.filter(h => !close.includes(h))
+      // Profit taken off a position it keeps (src/oracle3.js scaleOut): part of it closed at the
+      // mark, the step remembered so it is taken once. The stop orders stay as they are — a fired
+      // trigger fills at most what is left (paper.js), and a stopPx below moves it.
+      for (const w of wanted) {
+        if (!(w.trim?.frac > 0) || open.includes(w)) continue
+        const p = P.paperStore().positions.find(x => x.coin === w.coin && x.szi)
+        const h = as.held.find(x => x.coin === w.coin && x.side === w.side)
+        const asset = mk.assets?.[w.coin], mark = P.paperMark(w.coin)
+        if (!p || !h || sideOf(p.szi) !== w.side || !(mark > 0)) continue
+        const f = 10 ** Math.max(0, asset?.szDecimals ?? 4)
+        const sz = Math.floor(Math.abs(p.szi) * Math.min(1, w.trim.frac) * f) / f
+        // Too small to send ($10 minimum): the step counts as taken, or it is asked for every hour.
+        if (!(sz > 0) || sz * mark < MIN_NOTIONAL) { h.tier = w.trim.tier; continue }
+        const before = P.paperFills().length
+        const r = order(P, w.coin, p.szi < 0, sz, { reduce: true })
+        if (r.error) { as.journal.push({ t, kind: 'error', coin: w.coin, why: r.error }); continue }
+        const fl = P.paperFills().slice(0, P.paperFills().length - before)
+        const pnl = fl.reduce((s, x) => s + Number(x.closedPnl || 0) - Number(x.fee || 0), 0)
+        as.journal.push({ t, kind: 'trim', coin: w.coin, side: w.side, px: r.px, sz, pnl, why: w.trim.why ?? w.why })
+        h.tier = w.trim.tier
+      }
       for (const w of wanted) {
         if (!(w.stopPx > 0) || open.includes(w)) continue
         const p = P.paperStore().positions.find(x => x.coin === w.coin && x.szi)
@@ -353,7 +388,8 @@ export function createAgentRunner({ dir, paperHost, post, readings = () => ({}),
         since: curve[0]?.[0] ?? t,
         equity: acct.equity, start: acct.deposited, ret: (acct.equity / acct.deposited - 1) * 100,
         maxDD: maxDrawdown(curve), maxUp: maxRunupPct(curve) ?? 0, trades: closed.length, wins: closed.filter(j => j.pnl > 0).length,
-        realized: closed.reduce((x, j) => x + j.pnl, 0), cash: Number.isFinite(acct.cash) ? acct.cash : null,
+        // A trim (profit taken off a position kept) is realized, but not a trade of its own.
+        realized: [...closed, ...as.journal.filter(j => j.kind === 'trim' && Number.isFinite(j.pnl))].reduce((x, j) => x + j.pnl, 0), cash: Number.isFinite(acct.cash) ? acct.cash : null,
         positions: acct.positions, stops: acct.stops, last: as.last, next: as.last + a.every,
         curve: thin(curve, 400), journal: as.journal.slice(-80).reverse(),
       })

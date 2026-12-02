@@ -18,7 +18,8 @@
  *
  * decide() answers the FULL list of positions the agent wants after this run — the ones it keeps
  * and the ones it opens — each with the reason, in words a person can read in the journal.
- * Anything held and not in the list is closed. A position is never resized: kept is kept.
+ * Anything held and not in the list is closed. A kept position is kept whole — except by Oracle 3.0
+ * (src/oracle3.js), which may ask the runner to take part of a winner off (`trim`).
  *
  * Empty is not unknown: an agent whose data is missing (no readings, no candles) answers null —
  * "could not look" — and the runner leaves its positions alone rather than closing them all.

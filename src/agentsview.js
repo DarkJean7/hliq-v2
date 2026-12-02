@@ -123,10 +123,11 @@ function cardHtml(a, hodl, rank) {
   const expo = ps.reduce((x, p) => x + Math.abs(p.value || 0), 0)
   const margin = ps.every(p => Number.isFinite(p.margin)) ? ps.reduce((x, p) => x + p.margin, 0) : null
   const pos = ps.map(p => posHtml(a, p)).join('')
-  const KIND = { open: T('Opened', 'Abrió'), close: T('Closed', 'Cerró'), stop: T('Stopped', 'Stop'), skip: T('Skipped', 'Omitió'), error: T('Error', 'Error'), note: T('You', 'Tú') }
+  const KIND = { open: T('Opened', 'Abrió'), close: T('Closed', 'Cerró'), stop: T('Stopped', 'Stop'), trim: T('Took profit', 'Tomó ganancia'), skip: T('Skipped', 'Omitió'), error: T('Error', 'Error'), note: T('You', 'Tú') }
   // "add amount of tokens opened/closed and its $ value". An open has always recorded its size; a
   // close or a stop only since then — for an older one, the size is the open it ended, which is
-  // the next "open" of that coin and side further down (newest first). Bots never resize.
+  // the next "open" of that coin and side further down (newest first). Only Oracle 3.0 resizes, and its
+  // "trim" lines have always recorded their size.
   const J = a.journal ?? []
   const sizeOf = (j, i) => {
     if (Number.isFinite(j.sz)) return j.sz

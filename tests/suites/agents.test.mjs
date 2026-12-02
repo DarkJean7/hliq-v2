@@ -99,12 +99,13 @@ try {
   await runner.tick()
   const s1 = JSON.parse(fs.readFileSync(runner.summaryFile, 'utf8'))
   const by = Object.fromEntries(s1.agents.map(a => [a.id, a]))
-  // 18 since Bot Pit 2.0 (src/agents2.js): eight 2.0 bots beside the nine v1 and Rekt-01.
-  t('summary: all eighteen bots (nine v1, eight 2.0, Rekt-01), each starting at $1,000', s1.agents.length === 18 && s1.agents.every(a => a.start === 1000))
+  // 18 since Bot Pit 2.0 (src/agents2.js): eight 2.0 bots beside the nine v1 and Rekt-01. 19 since
+  // Oracle 3.0 (src/oracle3.js), 1.0 with profit-taking, joined them on its own $1,000.
+  t('summary: all nineteen bots (nine v1, eight 2.0, Oracle 3.0, Rekt-01), each starting at $1,000', s1.agents.length === 19 && s1.agents.every(a => a.start === 1000))
   // "add the agents to the paper leaderboard with their names and besides the name "(agent)""
   const b1 = JSON.parse(fs.readFileSync(runner.boardFile, 'utf8'))
   const bh = b1.agents.find(a => a.id === 'hodl')
-  t('board: every agent as a paper row named "<name> (agent)"', b1.agents.length === 18 && b1.agents.every(a => a.row.agent && a.row.name.endsWith(' (agent)')) && bh.row.name === 'HODL BTC (agent)', b1.agents.map(a => a.row.name))
+  t('board: every agent as a paper row named "<name> (agent)"', b1.agents.length === 19 && b1.agents.every(a => a.row.agent && a.row.name.endsWith(' (agent)')) && bh.row.name === 'HODL BTC (agent)', b1.agents.map(a => a.row.name))
   t('board: the row a person\'s account posts — equity, PnL, track, HL-shaped positions', Math.abs(bh.row.equity - by.hodl.equity) < 1e-6 && Number.isFinite(bh.row.pnl) && bh.row.track && bh.row.positions[0]?.position?.coin === 'BTC' && Number.isFinite(bh.row.healthPct), bh.row)
   t('board: its trades, for Visit — open fills with tid and startPosition', bh.fills.length === 1 && bh.fills[0].tid && bh.fills[0].startPosition === '0', bh.fills)
   t('hodl bought BTC at 1×', by.hodl.positions.length === 1 && by.hodl.positions[0].coin === 'BTC' && by.hodl.positions[0].lev === 1, by.hodl.positions)
@@ -162,7 +163,8 @@ t('its journal scrolls sideways (data-dragscroll); positions are cards that wrap
 t('no fixed overlay left', !view.includes('agentArenaOverlay') && !fs.readFileSync('src/agents.css', 'utf8').includes('position: fixed'))
 const runnerSrc = fs.readFileSync('src/agentrunner.js', 'utf8')
 t('a position carries liq price (null kept, not 0), margin, cross and funding', runnerSrc.includes("liq: p.liquidationPx == null ? null : Number(p.liquidationPx), margin: Number(p.marginUsed)") && runnerSrc.includes("funding: -Number(p.cumFunding?.sinceOpen ?? 0)"))
-t('stops say which is a take-profit; realized PnL and free cash are on the row', runnerSrc.includes("tp: o.tpsl === 'tp'") && runnerSrc.includes('realized: closed.reduce((x, j) => x + j.pnl, 0)'))
+// Realized now adds Oracle 3.0's trims (profit taken off a position it keeps) to the closes and stops.
+t('stops say which is a take-profit; realized PnL and free cash are on the row', runnerSrc.includes("tp: o.tpsl === 'tp'") && runnerSrc.includes("realized: [...closed, ...as.journal.filter(j => j.kind === 'trim' && Number.isFinite(j.pnl))].reduce((x, j) => x + j.pnl, 0)"))
 t('.gitignore keeps the arena\'s data (and its secret) out of the repo', /^\/?data\/?$/m.test(fs.readFileSync('.gitignore', 'utf8')) || fs.readFileSync('.gitignore', 'utf8').includes('data/'))
 
 fs.rmSync(dir, { recursive: true, force: true })
