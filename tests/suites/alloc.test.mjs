@@ -328,7 +328,10 @@ console.log('\n-- the health ring is the way in, and it has to work --')
   // would switch the desktop tab — and that row was DELETED when the sidebar was trimmed,
   // because the ring became the way in. The guard could never pass, so every press fell
   // through to the mobile navigator and did nothing at all.
-  t('there is no Allocation row in the sidebar any more', !/data-tab="allocation"/.test(HTM))
+  // The row is back since the sidebar took the horizontal bar's groups (its Account menu has
+  // Allocation) — as a plain switchTab row. What this guards is still true: opening it from the
+  // ring does not depend on that row existing or being visible.
+  t('the sidebar row, if any, is a plain switchTab', !/data-tab="allocation"/.test(HTM) || HTM.includes(`data-tab="allocation" onclick="switchTab('allocation',null);setSidebarActive(this)"`))
   t('so opening it must not require one', !/item && item\.offsetParent !== null/.test(fn))
   t('the tab panel is what it checks', fn.includes("document.getElementById('tab-allocation')"))
   t('and it switches the desktop tab directly', fn.includes("switchTab('allocation', null)"))

@@ -180,6 +180,7 @@
     <span class="beta-badge">Early Beta</span>
   </div>
   <nav class="sidebar-nav" id="sidebarNav">
+    <!-- The horizontal bar's order and groups (asked: "lets change the mobile and desktop side bar to be similar to the desktop horizontal tab"). -->
     <div class="sidebar-item" data-tab="overview" onclick="switchTab('overview',null);setSidebarActive(this)">
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg>
       <span>Overview</span>
@@ -187,6 +188,10 @@
     <div class="sidebar-item" data-tab="trade" onclick="switchTab('trade',null);setSidebarActive(this)">
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><polygon points="8 1 3 9 8 9 7 15 13 7 8 7 8 1"/></svg>
       <span>Trade</span>
+    </div>
+    <div class="sidebar-item" data-tab="outlook" onclick="switchTab('outlook',null);setSidebarActive(this)">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M1 12l4-4 3 2 6-6"/><path d="M8 10l6 3M8 10l6-1" stroke-dasharray="1.5 1.5"/></svg>
+      <span>Oracle</span>
     </div>
     <div class="sidebar-item" data-tab="outcomes" onclick="switchTab('outcomes',null);setSidebarActive(this)">
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="6"/><path d="M8 5v3.5l2 2"/><circle cx="8" cy="8" r="1" fill="currentColor" stroke="none"/></svg>
@@ -196,10 +201,7 @@
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 2A6 6 0 1 0 14 8"/><path d="M14 8L8 8L8 2"/></svg>
       <span>Portfolio</span>
     </div>
-    <div class="sidebar-item" data-tab="calendar" onclick="switchTab('calendar',null);setSidebarActive(this)">
-      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="3" width="12" height="11" rx="1"/><path d="M5 1v4M11 1v4M2 7h12"/></svg>
-      <span>Calendar</span>
-    </div>
+    <div class="sidebar-section">Account</div>
     <div class="sidebar-item" data-tab="trades" onclick="switchTab('trades',null);setSidebarActive(this)">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 2.64-6.36L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3.5 2"/></svg>
       <span>History</span>
@@ -208,54 +210,65 @@
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M11 1l4 4-4 4M2 5h13"/><path d="M5 15l-4-4 4-4M14 11H1"/></svg>
       <span>Transfers</span>
     </div>
+    <div class="sidebar-item" data-tab="calendar" onclick="switchTab('calendar',null);setSidebarActive(this)">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="3" width="12" height="11" rx="1"/><path d="M5 1v4M11 1v4M2 7h12"/></svg>
+      <span>Calendar</span>
+    </div>
+    <div class="sidebar-item" data-tab="allocation" onclick="switchTab('allocation',null);setSidebarActive(this)">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><circle cx="8" cy="8" r="6"/><path d="M8 2v6l4.2 4.2"/><path d="M8 8H2"/></svg>
+      <span>Allocation</span>
+    </div>
     <div class="sidebar-item" data-tab="tokens" onclick="switchTab('tokens',null);setSidebarActive(this)">
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 13V8M6 13V5M10 13V3M14 13V1"/></svg>
       <span>Scoreboard</span>
     </div>
-    <div class="sidebar-gap"></div>
-    <div class="sidebar-item" data-tab="leaderboard" onclick="switchTab('leaderboard',null);setSidebarActive(this)">
-      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 2l1.8 5.4H16l-4.9 3.6 1.8 5.4L8 13l-4.9 3.4 1.8-5.4L0 7.4h6.2z"/></svg>
-      <span>Leaderboard</span>
-    </div>
-    <div class="sidebar-item" data-tab="explorer" onclick="switchTab('explorer',null);setSidebarActive(this)">
-      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="7" cy="7" r="5"/><circle cx="7" cy="5.8" r="1.6"/><path d="M4.4 10c.6-1.3 1.5-1.9 2.6-1.9s2 .6 2.6 1.9"/><path d="M14 14l-3.3-3.3"/></svg>
-      <span>Explorer</span>
-    </div>
-    <div class="sidebar-item" data-tab="watch" onclick="switchTab('watch',null);setSidebarActive(this)">
-      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="7" cy="7" r="5"/><line x1="14" y1="14" x2="10.35" y2="10.35"/></svg>
-      <span>Watch</span>
-    </div>
+    <div class="sidebar-section">Research</div>
     <div class="sidebar-item" data-tab="markets" onclick="switchTab('markets',null);setSidebarActive(this)">
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="3" y1="13" x2="3" y2="9"/><line x1="8" y1="13" x2="8" y2="4"/><line x1="13" y1="13" x2="13" y2="7"/></svg>
       <span>Markets</span>
-    </div>
-    <!-- Tabs the mobile shell already had and desktop did not. Replay and Simulator were
-         the odd case: switchTab already rendered them and the panes already existed, so
-         they were reachable by URL and by nothing a user could click. -->
-    <!-- allocation: reached from the Account Health ring, not a sidebar row -->
-    <!-- replay: reached from Portfolio, not a sidebar row -->
-    <div class="sidebar-item" data-tab="outlook" onclick="switchTab('outlook',null);setSidebarActive(this)">
-      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M1 12l4-4 3 2 6-6"/><path d="M8 10l6 3M8 10l6-1" stroke-dasharray="1.5 1.5"/></svg>
-      <span>Oracle</span>
     </div>
     <div class="sidebar-item" data-tab="analysis" onclick="switchTab('analysis',null);setSidebarActive(this)">
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 2v12h12"/><polyline points="4.5 10 7 6.5 9 8.5 13.5 3.5"/></svg>
       <span>Analysis/Signals/Pulse</span>
     </div>
+    <div class="sidebar-item" data-tab="forest" onclick="switchTab('forest',null);setSidebarActive(this)">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 1.5 2 7h2L1.5 11h8L7 7h2z"/><path d="M5.5 11v3.5"/><path d="M11.5 4 9.6 7.2h1.2L9 10.5h5l-1.8-3.3h1.2z"/><path d="M11.5 10.5v4"/></svg>
+      <span>Infinite Forest</span>
+    </div>
     <div class="sidebar-item" data-tab="journal" onclick="switchTab('journal',null);setSidebarActive(this)">
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 1.5h8a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1h-8z"/><path d="M3.5 1.5v13"/><path d="M6 5h4M6 7.5h4M6 10h2.5"/></svg>
       <span>Trade Journal</span>
     </div>
-    <div class="sidebar-item" data-tab="forest" onclick="switchTab('forest',null);setSidebarActive(this)">
-      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 1.5 2 7h2L1.5 11h8L7 7h2z"/><path d="M5.5 11v3.5"/><path d="M11.5 4 9.6 7.2h1.2L9 10.5h5l-1.8-3.3h1.2z"/><path d="M11.5 10.5v4"/></svg>
-      <span>Infinite Forest</span>
+    <div class="sidebar-item" data-tab="watch" onclick="switchTab('watch',null);setSidebarActive(this)">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="7" cy="7" r="5"/><line x1="14" y1="14" x2="10.35" y2="10.35"/></svg>
+      <span>Watch</span>
+    </div>
+    <div class="sidebar-section">Community</div>
+    <div class="sidebar-item" data-tab="leaderboard" onclick="switchTab('leaderboard',null);setSidebarActive(this)">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 2l1.8 5.4H16l-4.9 3.6 1.8 5.4L8 13l-4.9 3.4 1.8-5.4L0 7.4h6.2z"/></svg>
+      <span>Leaderboard</span>
+    </div>
+    <div class="sidebar-item" data-tab="agents" onclick="switchTab('agents',null);setSidebarActive(this)">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5.5" width="10" height="8" rx="1.5"/><path d="M8 3v2.5"/><circle cx="8" cy="2.2" r=".7"/><circle cx="6" cy="9.5" r=".8"/><circle cx="10" cy="9.5" r=".8"/></svg>
+      <span>Bot Pit</span>
+    </div>
+    <div class="sidebar-item" data-tab="explorer" onclick="switchTab('explorer',null);setSidebarActive(this)">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="7" cy="7" r="5"/><circle cx="7" cy="5.8" r="1.6"/><path d="M4.4 10c.6-1.3 1.5-1.9 2.6-1.9s2 .6 2.6 1.9"/><path d="M14 14l-3.3-3.3"/></svg>
+      <span>Explorer</span>
     </div>
     <div class="sidebar-item" onclick="window.__openChat()">
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M14 7.6a5.6 5.6 0 0 1-8.2 5L2 14l1.3-3.6A5.6 5.6 0 1 1 14 7.6z"/></svg>
       <span>Global Chat</span>
     </div>
-    <div class="sidebar-section">Bot Agents</div>
-    <!-- Test (Simulator, Portfolios) → run (Strategies, Grid Ladder) → review (Performance); same order as the phone's More drawer. -->
+    <div class="sidebar-section">Bots</div>
+    <div class="sidebar-item" data-tab="strategies" onclick="switchTab('strategies',null);setSidebarActive(this)">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="2" width="4" height="4" rx="1"/><rect x="10" y="2" width="4" height="4" rx="1"/><rect x="2" y="10" width="4" height="4" rx="1"/><path d="M10 10h4M12 10v4"/></svg>
+      <span>Strategies</span>
+    </div>
+    <div class="sidebar-item" data-tab="portfolios" onclick="switchTab('portfolios',null);setSidebarActive(this)">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M8 2l6 3.3L8 8.6 2 5.3z"/><path d="M2 8.6l6 3.3 6-3.3"/><path d="M2 11.6l6 3.3 6-3.3"/></svg>
+      <span>Portfolios</span>
+    </div>
     <div class="sidebar-item" data-tab="simulator" onclick="switchTab('simulator',null);setSidebarActive(this)">
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="3.5" y1="2" x2="3.5" y2="10"/><rect x="2" y="4" width="3" height="4" rx=".4"/><line x1="7.5" y1="1.5" x2="7.5" y2="8"/><rect x="6" y="3" width="3" height="3.5" rx=".4"/><path d="M10 9.5v5l4.2-2.5z"/></svg>
       <span>Simulator</span>
@@ -263,18 +276,6 @@
     <div class="sidebar-item" data-tab="labs" onclick="switchTab('labs',null);setSidebarActive(this)">
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M6 2h4M6.5 2v4.5L3 13a1 1 0 0 0 .9 1.5h8.2A1 1 0 0 0 13 13L9.5 6.5V2"/><line x1="4.6" y1="10.5" x2="11.4" y2="10.5"/></svg>
       <span>Labs</span>
-    </div>
-    <div class="sidebar-item" data-tab="portfolios" onclick="switchTab('portfolios',null);setSidebarActive(this)">
-      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M8 2l6 3.3L8 8.6 2 5.3z"/><path d="M2 8.6l6 3.3 6-3.3"/><path d="M2 11.6l6 3.3 6-3.3"/></svg>
-      <span>Portfolios</span>
-    </div>
-    <div class="sidebar-item" data-tab="strategies" onclick="switchTab('strategies',null);setSidebarActive(this)">
-      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="2" width="4" height="4" rx="1"/><rect x="10" y="2" width="4" height="4" rx="1"/><rect x="2" y="10" width="4" height="4" rx="1"/><path d="M10 10h4M12 10v4"/></svg>
-      <span>Strategies</span>
-    </div>
-    <div class="sidebar-item" data-tab="agents" onclick="switchTab('agents',null);setSidebarActive(this)">
-      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5.5" width="10" height="8" rx="1.5"/><path d="M8 3v2.5"/><circle cx="8" cy="2.2" r=".7"/><circle cx="6" cy="9.5" r=".8"/><circle cx="10" cy="9.5" r=".8"/></svg>
-      <span>Bot Pit</span>
     </div>
     <div class="sidebar-item dev-gate" onclick="window.__openGridLadder()">
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="2" y1="3" x2="14" y2="3"/><line x1="2" y1="6.5" x2="14" y2="6.5"/><line x1="2" y1="10" x2="14" y2="10"/><line x1="2" y1="13.5" x2="14" y2="13.5"/><line x1="4" y1="1.5" x2="4" y2="15"/><line x1="12" y1="1.5" x2="12" y2="15"/></svg>
@@ -2719,34 +2720,32 @@
 <div class="mob-more-drawer" id="mobMoreDrawer">
   <div class="mob-more-handle"></div>
   <div class="mob-more-grid">
+    <!-- The desktop bar's groups and order (Account, Research, Community, Bots); the five main tabs are the phone's bottom bar and tab strip. -->
     <button onclick="window.__mobMoreTab('portfolio')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3A9 9 0 1 0 21 12"/><path d="M21 12L12 12L12 3"/></svg>Portfolio</button>
-    <button onclick="window.__mobMoreTab('calendar')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>Calendar</button>
+    <div class="mob-more-section">Account</div>
     <button onclick="window.__mobMoreTab('trades')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 2.64-6.36L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3.5 2"/></svg>History</button>
     <button onclick="window.__mobMoreTab('transfers')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 014-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 01-4 4H3"/></svg>Transfers</button>
+    <button onclick="window.__mobMoreTab('calendar')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>Calendar</button>
+    <button onclick="window.__mobMoreTab('allocation')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3v9l6.4 6.4"/><path d="M12 12H3"/></svg>Allocation</button>
     <button onclick="window.__mobMoreTab('tokens')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="0" y="13" width="4" height="7" rx="1"/><rect x="5.5" y="8" width="4" height="12" rx="1"/><rect x="11" y="4" width="4" height="16" rx="1"/><rect x="16.5" y="0" width="3.5" height="20" rx="1"/></svg>Scoreboard</button>
-    <div class="mob-more-sep"></div>
+    <div class="mob-more-section">Research</div>
+    <button onclick="window.__openMarkets()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="5" y1="20" x2="5" y2="13"/><line x1="12" y1="20" x2="12" y2="5"/><line x1="19" y1="20" x2="19" y2="10"/></svg>Markets</button>
+    <button onclick="window.__mobMoreTab('analysis')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><polyline points="7 15 11 10 14 13 20 6"/></svg>Analysis/Signals/Pulse</button>
+    <button onclick="window.__openMarketReplay()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2 3 10h3l-3.5 6h11L10 10h3z"/><path d="M8 16v6"/><path d="M17 6l-2.7 4.6h1.8L13.5 15h7l-2.6-4.4h1.8z"/><path d="M17 15v7"/></svg>Infinite Forest</button>
+    <button onclick="window.__openJournal()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 2h12a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H5z"/><path d="M5 2v20"/><path d="M9 7h6M9 11h6M9 15h3"/></svg>Trade Journal</button>
+    <button onclick="window.__mobMoreTab('watch')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>Watch</button>
+    <div class="mob-more-section">Community</div>
     <button onclick="window.__mobMoreTab('leaderboard')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l2.4 7.4H22l-6.2 4.5 2.4 7.4L12 17l-6.2 4.3 2.4-7.4L2 9.4h7.6z"/></svg>Leaderboard</button>
     <button onclick="window.__mobMoreTab('agents')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M12 4v4"/><circle cx="12" cy="3" r="1"/><circle cx="9" cy="14" r="1.2"/><circle cx="15" cy="14" r="1.2"/><path d="M2 13v3M22 13v3"/></svg>Bot Pit</button>
     <button onclick="window.__openExplorer()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="7.5"/><circle cx="10.5" cy="8.6" r="2.4"/><path d="M6.6 14.8c.9-1.9 2.3-2.8 3.9-2.8s3 .9 3.9 2.8"/><path d="M21 21l-5.2-5.2"/></svg>Explorer</button>
-    <!-- Challenge hidden 2026-08-10 (per request) — restore this button to re-enable the tab. -->
-    <!-- <button onclick="window.__openChallenge()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 21h8M12 17v4M7 4h10v4a5 5 0 0 1-10 0zM7 6H4v1a3 3 0 0 0 3 3M17 6h3v1a3 3 0 0 1-3 3"/></svg>Challenge</button> -->
-
-    <button onclick="window.__openMarkets()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="5" y1="20" x2="5" y2="13"/><line x1="12" y1="20" x2="12" y2="5"/><line x1="19" y1="20" x2="19" y2="10"/></svg>Markets</button>
-    <button onclick="window.__mobMoreTab('watch')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>Watch</button>
-    <button onclick="window.__mobMoreTab('analysis')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><polyline points="7 15 11 10 14 13 20 6"/></svg>Analysis</button>
-    <button onclick="window.__openJournal()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 2h12a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H5z"/><path d="M5 2v20"/><path d="M9 7h6M9 11h6M9 15h3"/></svg>Trade Journal</button>
-    <button onclick="window.__openMarketReplay()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2 3 10h3l-3.5 6h11L10 10h3z"/><path d="M8 16v6"/><path d="M17 6l-2.7 4.6h1.8L13.5 15h7l-2.6-4.4h1.8z"/><path d="M17 15v7"/></svg>Infinite Forest</button>
     <button onclick="window.__openChat()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>Global Chat</button>
-    <!-- Heatmap tab hidden: real feed (HyperPerps) is Cloudflare/CORS-walled from our infra.
-         Code + /api/heatmap proxy remain in place; re-add this button when a real source is wired. -->
-    <div class="mob-more-section">Bot Agents</div>
-    <!-- In the order you use them: test an idea (Simulator, Portfolios), run it (Strategies, Grid Ladder), then see how it did (Bot Performance). -->
-    <button onclick="window.__mobMoreTab('simulator')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="3" x2="5" y2="15"/><rect x="3" y="6" width="4" height="6" rx=".5"/><line x1="11" y1="2" x2="11" y2="12"/><rect x="9" y="4" width="4" height="5" rx=".5"/><path d="M15 14.5v7l6-3.5z"/></svg>Trade Simulator</button>
-    <button onclick="window.__mobMoreTab('labs')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6"/><path d="M10 3v6.5L4.6 18.8A1.5 1.5 0 0 0 5.9 21h12.2a1.5 1.5 0 0 0 1.3-2.2L14 9.5V3"/><path d="M7 15h10"/><circle cx="10" cy="18" r=".6"/><circle cx="14" cy="17" r=".6"/></svg>Labs</button>
-    <button onclick="window.__openPortfolios()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/><path d="M3 17.5l9 5 9-5"/></svg>Portfolios</button>
+    <div class="mob-more-section">Bots</div>
     <button onclick="window.__mobMoreTab('strategies')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="2" width="8" height="8" rx="1"/><rect x="14" y="2" width="8" height="8" rx="1"/><rect x="2" y="14" width="8" height="8" rx="1"/><path d="M14 18h8M18 14v8"/></svg>Strategies</button>
+    <button onclick="window.__openPortfolios()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/><path d="M3 17.5l9 5 9-5"/></svg>Portfolios</button>
+    <button onclick="window.__mobMoreTab('simulator')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="3" x2="5" y2="15"/><rect x="3" y="6" width="4" height="6" rx=".5"/><line x1="11" y1="2" x2="11" y2="12"/><rect x="9" y="4" width="4" height="5" rx=".5"/><path d="M15 14.5v7l6-3.5z"/></svg>Simulator</button>
+    <button onclick="window.__mobMoreTab('labs')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6"/><path d="M10 3v6.5L4.6 18.8A1.5 1.5 0 0 0 5.9 21h12.2a1.5 1.5 0 0 0 1.3-2.2L14 9.5V3"/><path d="M7 15h10"/><circle cx="10" cy="18" r=".6"/><circle cx="14" cy="17" r=".6"/></svg>Labs</button>
     <button class="dev-gate" onclick="window.__openGridLadder()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="5" x2="20" y2="5"/><line x1="4" y1="10" x2="20" y2="10"/><line x1="4" y1="15" x2="20" y2="15"/><line x1="4" y1="20" x2="20" y2="20"/><line x1="6" y1="3" x2="6" y2="22"/><line x1="18" y1="3" x2="18" y2="22"/></svg>Grid Ladder</button>
-    <button onclick="window.__mobMoreTab('performance')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 19a9 9 0 1 1 18 0"/><line x1="12" y1="19" x2="16.5" y2="10.5"/></svg>Bot Performance</button>
+    <button onclick="window.__mobMoreTab('performance')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 19a9 9 0 1 1 18 0"/><line x1="12" y1="19" x2="16.5" y2="10.5"/></svg>Performance</button>
     <div class="mob-more-sep"></div>
     <button onclick="window.__mobMoreTab('settings')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-2 2 2 2 0 01-2-2v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83 0 2 2 0 010-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 01-2-2 2 2 0 012-2h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 010-2.83 2 2 0 012.83 0l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 012-2 2 2 0 012 2v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 0 2 2 0 010 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 012 2 2 2 0 01-2 2h-.09a1.65 1.65 0 00-1.51 1z"/></svg>Settings</button>
     <button onclick="window.__openLearn()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>Help &amp; Learn</button>

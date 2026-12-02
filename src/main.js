@@ -10905,7 +10905,7 @@ function _appAlert(msg, opts = {}) {
     const done = () => { ov.remove(); document.removeEventListener('keydown', onKey); resolve() }
     const onKey = e => { if (e.key === 'Escape' || e.key === 'Enter') done() }
     ov.onclick = e => { if (e.target === ov) done() }
-    ov.innerHTML = `<div role="alertdialog" style="background:var(--panel-2,#1a1d24);border:1px solid var(--border2,#2a2e39);border-radius:20px 20px 0 0;padding:22px 18px calc(18px + env(safe-area-inset-bottom))">
+    ov.innerHTML = `<div role="alertdialog" style="background:var(--panel-2-o,var(--panel-2,#1a1d24));border:1px solid var(--border2,#2a2e39);border-radius:20px 20px 0 0;padding:22px 18px calc(18px + env(safe-area-inset-bottom))">
       <div style="width:38px;height:4px;border-radius:2px;background:var(--border2,#2a2e39);margin:-8px auto 16px"></div>
       <div style="font-size:18px;font-weight:800;margin-bottom:6px">${esc(title)}</div>
       ${body ? `<div style="font-size:13.5px;line-height:1.55;color:var(--fg-2,#c9cdd6);margin-bottom:18px;white-space:pre-wrap;overflow-wrap:anywhere">${esc(body)}</div>` : '<div style="height:8px"></div>'}
@@ -10928,7 +10928,7 @@ function _appConfirm({ title, body = '', confirmText = 'Confirm', danger = false
     ov.onclick = e => { if (e.target === ov) done(false) }
     const acc = danger ? 'var(--red)' : 'var(--accent)'
     const fg  = danger ? '#fff' : '#000'
-    ov.innerHTML = `<div style="background:var(--panel-2,#1a1d24);border:1px solid var(--border2,#2a2e39);border-radius:20px 20px 0 0;padding:22px 18px calc(18px + env(safe-area-inset-bottom))">
+    ov.innerHTML = `<div style="background:var(--panel-2-o,var(--panel-2,#1a1d24));border:1px solid var(--border2,#2a2e39);border-radius:20px 20px 0 0;padding:22px 18px calc(18px + env(safe-area-inset-bottom))">
       <div style="width:38px;height:4px;border-radius:2px;background:var(--border2,#2a2e39);margin:-8px auto 16px"></div>
       <div style="font-size:18px;font-weight:800;margin-bottom:6px">${title}</div>
       ${body ? `<div style="font-size:13.5px;line-height:1.55;color:var(--fg-2,#c9cdd6);margin-bottom:18px">${body}</div>` : '<div style="height:8px"></div>'}
@@ -10951,7 +10951,7 @@ function _appPrompt({ title, body = '', placeholder = '', value = '', confirmTex
     ov.style.cssText = 'position:fixed;inset:0;z-index:100080;background:rgba(0,0,0,.6);display:flex;flex-direction:column;justify-content:flex-end'
     const done = v => { ov.remove(); resolve(v) }
     ov.onclick = e => { if (e.target === ov) done(null) }
-    ov.innerHTML = `<div style="background:var(--panel-2,#1a1d24);border:1px solid var(--border2,#2a2e39);border-radius:20px 20px 0 0;padding:22px 18px calc(18px + env(safe-area-inset-bottom))">
+    ov.innerHTML = `<div style="background:var(--panel-2-o,var(--panel-2,#1a1d24));border:1px solid var(--border2,#2a2e39);border-radius:20px 20px 0 0;padding:22px 18px calc(18px + env(safe-area-inset-bottom))">
       <div style="width:38px;height:4px;border-radius:2px;background:var(--border2,#2a2e39);margin:-8px auto 16px"></div>
       <div style="font-size:18px;font-weight:800;margin-bottom:6px">${title}</div>
       ${body ? `<div style="font-size:13.5px;line-height:1.55;color:var(--fg-2,#c9cdd6);margin-bottom:14px">${body}</div>` : '<div style="height:6px"></div>'}
@@ -24116,7 +24116,7 @@ window.__lbCopyTrade = function(addr = '', name = '', opts = {}) {
   const onPaper = isPaper()
   const intoName = onPaper ? _paperName()
     : tgt ? (WM.getLabel(tgt) || tgt.slice(0, 6) + '…' + tgt.slice(-4)) : _T('No account loaded', 'Sin cuenta cargada')
-  ov.innerHTML = `<div style="background:var(--panel-2,#1a1d24);border:1px solid var(--border2,#2a2e39);border-radius:20px 20px 0 0;padding:20px 18px calc(18px + env(safe-area-inset-bottom));max-height:88vh;overflow-y:auto">
+  ov.innerHTML = `<div style="background:var(--panel-2-o,var(--panel-2,#1a1d24));border:1px solid var(--border2,#2a2e39);border-radius:20px 20px 0 0;padding:20px 18px calc(18px + env(safe-area-inset-bottom));max-height:88vh;overflow-y:auto">
     <div style="width:38px;height:4px;border-radius:2px;background:var(--border2,#2a2e39);margin:-8px auto 15px"></div>
     <div style="font-size:18px;font-weight:800;margin-bottom:3px">⇄ ${_T('Copy trade', 'Copiar operaciones')}${name ? ' ' + esc(showName(name)) : ''}</div>
     <div style="font-size:12.5px;line-height:1.5;color:var(--fg-2,#c9cdd6);margin-bottom:16px">${
@@ -24146,14 +24146,14 @@ window.__lbCopyTrade = function(addr = '', name = '', opts = {}) {
         _T('The account selected at the top of the app. Switch it there to copy into another one.',
            'La cuenta elegida arriba en la app. Cámbiala allí para copiar en otra.')}</div>
     </div>
-    ${fld('ct-scale', _T('Size, % of theirs', 'Tamaño, % del suyo'), '25', '25',
+    ${fld('ct-scale', _T('Size, % of theirs', 'Tamaño, % del suyo'), '100', '100',
       botPit
-        ? _T(`It trades $${fmtUSD(botPit.capital, 0)}: 25% copies it as if you had given it $${fmtUSD(botPit.capital / 4, 0)}.`,
-             `Opera $${fmtUSD(botPit.capital, 0)}: 25% lo copia como si le dieras $${fmtUSD(botPit.capital / 4, 0)}.`)
-        : _T('They trade $1,000 → you trade $250.', 'Ellos operan $1,000 → tú operas $250.'))}
-    ${fld('ct-max', _T('Max per trade ($)', 'Máx. por operación ($)'), '250', '250',
-      _T('Hard cap, whatever they size. Orders under $10 stack up until they clear Hyperliquid\'s minimum.',
-         'Tope fijo. Las órdenes bajo $10 se acumulan hasta superar el mínimo de Hyperliquid.'))}
+        ? _T(`It trades $${fmtUSD(botPit.capital, 0)}: 100% copies it trade for trade; 25% as if you had given it $${fmtUSD(botPit.capital / 4, 0)}.`,
+             `Opera $${fmtUSD(botPit.capital, 0)}: 100% la copia operación por operación; 25% como si le dieras $${fmtUSD(botPit.capital / 4, 0)}.`)
+        : _T('100% = their size. They trade $1,000 → at 25% you trade $250.', '100% = su tamaño. Ellos operan $1,000 → al 25% tú operas $250.'))}
+    ${fld('ct-max', _T('Max per trade ($)', 'Máx. por operación ($)'), '', _T('no cap', 'sin tope'),
+      _T('Blank = no cap. A number is a hard cap, whatever they size. Orders under $10 stack up until they clear Hyperliquid\'s minimum.',
+         'En blanco = sin tope. Un número es un tope fijo. Las órdenes bajo $10 se acumulan hasta superar el mínimo de Hyperliquid.'))}
     ${fld('ct-coins', _T('Only these coins', 'Solo estas monedas'), '', _T('all', 'todas'),
       _T('Comma separated, e.g. BTC,HYPE. Blank follows everything they trade.',
          'Separadas por comas, p. ej. BTC,HYPE. En blanco sigue todo.'))}
@@ -24938,7 +24938,7 @@ function _riskAckGate() {
     ov.style.cssText = 'position:fixed;inset:0;z-index:100070;background:rgba(0,0,0,.62);display:flex;flex-direction:column;justify-content:flex-end'
     ov.onclick = e => { if (e.target === ov) window.__riskAckDone(false) }
     const bullet = t => `<li style="margin:0 0 9px;padding-left:2px">${t}</li>`
-    ov.innerHTML = `<div style="background:var(--panel-2,#1a1d24);border:1px solid var(--border2,#2a2e39);border-radius:20px 20px 0 0;padding:22px 18px calc(20px + env(safe-area-inset-bottom));max-height:88vh;overflow-y:auto">
+    ov.innerHTML = `<div style="background:var(--panel-2-o,var(--panel-2,#1a1d24));border:1px solid var(--border2,#2a2e39);border-radius:20px 20px 0 0;padding:22px 18px calc(20px + env(safe-area-inset-bottom));max-height:88vh;overflow-y:auto">
       <div style="width:38px;height:4px;border-radius:2px;background:var(--border2,#2a2e39);margin:-8px auto 16px"></div>
       <div style="font-size:20px;font-weight:800;margin-bottom:4px">Before your first real trade</div>
       <div style="font-size:12.5px;color:var(--muted,#8a90a0);margin-bottom:14px">Insolvent is in early beta. Please read this once — it only shows now.</div>

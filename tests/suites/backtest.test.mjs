@@ -105,8 +105,9 @@ t('the entry category is clamped to what exists', coerceParams({ entryCategory: 
 t('an unknown choice is ignored', coerceParams({ ambiguous: 'nope' }).ambiguous === 'loss')
 
 console.log(String.fromCharCode(10) + '-- wired into the app --')
-t('it is a tab in More called Trade Simulator', htm.includes("window.__mobMoreTab('simulator')") &&
-  htm.includes('Trade Simulator'))
+// Was "Trade Simulator" in More; the menus now use the desktop bar's names, so it is "Simulator" there too.
+t('it is a tab in More called Simulator', htm.includes("window.__mobMoreTab('simulator')\"><svg") &&
+  /__mobMoreTab\('simulator'\)"><svg[^]*?<\/svg>Simulator<\/button>/.test(htm))
 t('with a desktop pane and route', htm.includes('id="tab-simulator"') && htm.includes('id="deskSim"') &&
   cli.includes("if (name === 'simulator')  _simRender(_viewHost('deskSim'))"))
 t('and a full page on mobile', /_MOBV_FULLPAGE = new Set\(\[[^\]]*'simulator'/.test(cli))

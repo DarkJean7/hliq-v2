@@ -70,19 +70,19 @@ console.log(String.fromCharCode(10) + '-- and the reverse gap: Performance had n
 // It was in _MOBV_NAV_ORDER, in both dispatch sets, and had a renderer. There was simply
 // no button anywhere on mobile, so nothing could reach it.
 t('the More drawer links it', htm.includes("window.__mobMoreTab('performance')"))
-// It is bot data, so it belongs under the Bot Agents heading rather than loose in the
-// general list.
+// It is bot data, so it belongs under the bots heading rather than loose in the general list.
+// The heading is "Bots" since the More drawer took the desktop bar's groups.
 {
   const grid = htm.slice(htm.indexOf('mob-more-grid'))
-  const head = grid.indexOf('>Bot Agents<')
+  const head = grid.indexOf('>Bots<')
   const perf = grid.indexOf("__mobMoreTab('performance')")
   const strat = grid.indexOf("__mobMoreTab('strategies')")
-  t('it sits under the Bot Agents heading', head > 0 && perf > head, { head, perf })
+  t('it sits under the Bots heading', head > 0 && perf > head, { head, perf })
   t('and below Strategies — you run a bot, then look at how it did', perf > strat, { perf, strat })
 }
 // The heading was dev-only, so for a non-dev user the section's only visible item would
 // have had no title and read as a stray row in the list above.
-t('the heading is no longer dev-gated', htm.includes('<div class="mob-more-section">Bot Agents</div>'))
+t('the heading is no longer dev-gated', htm.includes('<div class="mob-more-section">Bots</div>'))
 // Strategies was dev-gated too, which meant nobody but the owner could reach the bot
 // section -- and the only way in was the LB_PIN, an admin credential that also manages the
 // leaderboard. The paywall already does the gating the dev flag was standing in for
