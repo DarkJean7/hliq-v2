@@ -135,7 +135,8 @@ t('it signs with that account\'s key, not whichever connected last',
 // The instance is the wallet address, or "P:<name>" for a paper account — so a follow of each
 // kind, live or dry, is four distinct bots that cannot collide.
 t('the target is the instance, so you can follow several traders at once',
-  sheet.includes("const base = paperName ? 'P:' + paperName : to") && sheet.includes('address: tgt, instance }'))
+  // A paper name is slugged into the id: the paper bot server refused "P:Oracle 2.0 (agent)".
+  sheet.includes("const base = paperName ? 'P:' + (paperName.replace(/[^A-Za-z0-9_.-]+/g, '_')") && sheet.includes('address: tgt, instance }'))
 t('a 402 opens the paywall instead of showing a raw error',
   sheet.includes('if (r.subscribe) { close(); window.__subOpenPaywall?.(); return }'))
 t('it warns that this is real money on a stranger\'s judgement',

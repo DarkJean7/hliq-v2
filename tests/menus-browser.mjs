@@ -6,6 +6,7 @@
 // the same sections in the same order. A photo backdrop makes --panel-2 translucent; the copy
 // sheet's panel must still be opaque.
 // Run:  npm run test:browser   (expects a dev server; --port=NNNN)
+import fs from 'node:fs'
 import { chromium } from 'playwright'
 
 const port = (process.argv.find(a => a.startsWith('--port=')) || '').split('=')[1] || '5175'
@@ -104,6 +105,23 @@ console.log('\n-- desktop: the sidebar is the bar, top to bottom --')
       if (SHOTS) await p.screenshot({ path: SHOTS + '/menu-sheet.png' })
     } else ok('the copy sheet opens on a paper account', false)
   } else console.log('  (the theme module is not served here: the built app)')
+
+  console.log('\n-- following a Bot Pit bot into a paper account --')
+  // "Start following" on Oracle 2.0 came back "bad instance": the id was "P:Oracle 2.0 (agent)",
+  // and the paper bot server takes [A-Z0-9_:@/.-] only. The rule is read from server.js itself.
+  const rule = new RegExp(fs.readFileSync('server.js', 'utf8').match(/if \(!\/(\^\[A-Z0-9_:@\/\.-\]\{0,60\}\$)\/\.test\(inst\)\)/)[1])
+  let sent = null
+  await ctx.route(/\/api\/paper\/start/, async (r) => { sent = JSON.parse(r.request().postData() || '{}'); await r.fulfill({ status: 200, contentType: 'application/json', json: { ok: true } }) })
+  if (!(await p.evaluate(() => !!document.getElementById('ct-go')))) {
+    await p.evaluate(() => window.__lbCopyTrade('', 'Oracle 2.0 (agent)', { paper: 'Oracle 2.0 (agent)', botPit: { capital: 1000, lev: 2 } }))
+    await until(p, 'the sheet', () => !!document.getElementById('ct-go'), 4000)
+  }
+  await p.click('#ct-go')
+  const t0 = Date.now()
+  while (!sent && Date.now() - t0 < 15000) await new Promise(r => setTimeout(r, 150))
+  ok('the start request was sent', !!sent, await p.evaluate(() => document.getElementById('ct-err')?.textContent))
+  ok('with an id the paper bot server accepts', !!sent && rule.test(String(sent.instance ?? '').toUpperCase()), sent?.instance)
+  ok('and the bot\'s real name as its target', !!sent && JSON.stringify(sent.args ?? sent.argv ?? sent).includes('Oracle 2.0 (agent)'), sent)
   ok('no page errors', !p._errs.length, p._errs)
   await ctx.close()
 }

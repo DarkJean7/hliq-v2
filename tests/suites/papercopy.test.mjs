@@ -125,7 +125,9 @@ console.log(nl + '-- the copy sheet takes a paper trader --')
   t('the address field is replaced by the account it will follow', sh.includes("_T('Paper trader', 'Trader de papel')"))
   t('address validation is skipped for it', sh.includes("if (!paperName && !/^0x[0-9a-fA-F]{40}$/.test(to))"))
   t('the bot gets --paper-target', sh.includes("...(paperName ? ['--paper-target', paperName] : ['--target', to])"))
-  t('its instance cannot collide with a wallet’s', sh.includes("const base = paperName ? 'P:' + paperName : to"))
+  // "P:" + a slug of the name: still never a wallet's, and one the paper bot server accepts
+  // (the raw name, with its spaces and parentheses, came back "bad instance").
+  t('its instance cannot collide with a wallet’s', sh.includes("const base = paperName ? 'P:' + (paperName.replace(/[^A-Za-z0-9_.-]+/g, '_')"))
   t('and the sheet says the trader is simulated while your orders are not',
     sh.includes('This trader is on paper') && sh.includes('your orders are real'))
 }

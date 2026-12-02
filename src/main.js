@@ -24221,7 +24221,10 @@ window.__lbCopyTrade = function(addr = '', name = '', opts = {}) {
     // Its own instance, so a dry run can shadow a live copy of the same trader side by side
     // instead of being refused as "already running".
     // A paper follow is keyed by name, prefixed so it can never collide with an address.
-    const base = paperName ? 'P:' + paperName : to
+    // Only the id is slugged — the name itself still goes to the bot as --paper-target. The paper
+    // bot server takes [A-Z0-9_:@/.-] and nothing else: "P:Oracle 2.0 (agent)" came back "bad
+    // instance", so no Bot Pit bot could be followed into a paper account.
+    const base = paperName ? 'P:' + (paperName.replace(/[^A-Za-z0-9_.-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 50) || 'X') : to
     const instance = dry ? base + '-DRY' : base
 
     const btn = ov.querySelector('#ct-go')
