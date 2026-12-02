@@ -24129,8 +24129,8 @@ window.__lbCopyTrade = function(addr = '', name = '', opts = {}) {
            <div style="font-size:11px;font-weight:700;color:var(--muted);margin-bottom:4px">${_T('Paper trader', 'Trader de papel')}</div>
            <div style="padding:10px 12px;border-radius:10px;border:1px solid var(--border2);background:var(--panel-3,#12151c);font-size:14px;font-weight:700">📝 ${esc(showName(paperName))}</div>
            <div style="font-size:10.5px;color:var(--fg-3);margin-top:3px;line-height:1.4">${botPit
-             ? _T(`A Bot Pit bot: a $${fmtUSD(botPit.capital, 0)} paper account trading at ${botPit.lev}×. You copy what it does from now on.`,
-                  `Un bot del Bot Pit: una cuenta de papel de $${fmtUSD(botPit.capital, 0)} a ${botPit.lev}×. Copias lo que haga desde ahora.`)
+             ? _T(`A Bot Pit bot: a $${fmtUSD(botPit.capital, 0)} paper account trading at ${botPit.lev}×. You copy what it does from now on, at its ${botPit.lev}× too.`,
+                  `Un bot del Bot Pit: una cuenta de papel de $${fmtUSD(botPit.capital, 0)} a ${botPit.lev}×. Copias lo que haga desde ahora, también a ${botPit.lev}×.`)
              : onPaper
                ? _T('A simulated account. Its trades are posted by its owner\u2019s device.', 'Una cuenta simulada. Su dueño publica las operaciones.')
                : _T('A simulated account. Its trades are posted by its owner\u2019s device; your orders are real.',
@@ -24215,6 +24215,10 @@ window.__lbCopyTrade = function(addr = '', name = '', opts = {}) {
       '--max-usd', String(parseFloat(v('ct-max')) || 0),
       '--max-position', String(parseFloat(v('ct-maxpos')) || 0),
     ]
+    // A Bot Pit bot: open at ITS leverage, not the account's default — "yes make it use the bot's
+    // leverage" (an Oracle 2.0 copy opened at 5× while the bot trades 2×). copytrade.js caps it at
+    // each market's maximum.
+    if (botPit?.lev > 0) argv.push('--leverage', String(Math.round(botPit.lev)))
     const coins = v('ct-coins')
     if (coins) argv.push('--coins', coins.toUpperCase())
     if (dry) argv.push('--dry-run')

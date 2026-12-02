@@ -122,6 +122,9 @@ console.log('\n-- desktop: the sidebar is the bar, top to bottom --')
   ok('the start request was sent', !!sent, await p.evaluate(() => document.getElementById('ct-err')?.textContent))
   ok('with an id the paper bot server accepts', !!sent && rule.test(String(sent.instance ?? '').toUpperCase()), sent?.instance)
   ok('and the bot\'s real name as its target', !!sent && JSON.stringify(sent.args ?? sent.argv ?? sent).includes('Oracle 2.0 (agent)'), sent)
+  // "yes make it use the bot's leverage": the copy opens at the bot's 2×, not the account's default.
+  const a = sent?.args ?? []
+  ok('at the bot\'s own leverage', a[a.indexOf('--leverage') + 1] === '2', a)
   ok('no page errors', !p._errs.length, p._errs)
   await ctx.close()
 }
