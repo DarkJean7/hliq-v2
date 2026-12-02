@@ -102,7 +102,11 @@ await p.click('#ct-go')
 await until('the follow start', () => asked.some(a => a.path === '/api/paper/start' && a.body.args?.includes('--paper-target')))
 const fl = asked.find(a => a.path === '/api/paper/start' && a.body.args?.includes('--paper-target'))
 ok('Follow starts the copy bot on the paper bot server, following the bot by name', fl.body.type === 'copytrade' && fl.body.args[fl.body.args.indexOf('--paper-target') + 1] === 'Momentum (agent)' && !fl.body.agentKey, fl.body)
-ok('as its own instance, beside the wallet copy', fl.body.instance === 'P:Momentum (agent)', fl.body.instance)
+// Was 'P:Momentum (agent)', which this stub took and the real paper bot server refuses ("bad
+// instance": it takes [A-Z0-9_:@/.-] only). The id is a slug of the name now; the name rides
+// in --paper-target, checked above.
+ok('as its own instance, beside the wallet copy', fl.body.instance === 'P:Momentum_agent', fl.body.instance)
+ok('an id the real paper bot server accepts', /^[A-Z0-9_:@/.-]{0,60}$/.test(String(fl.body.instance).toUpperCase()), fl.body.instance)
 ok('and still never through the real-money start', !asked.some(a => a.path === '/api/start'))
 
 console.log('\n-- the account is now the server\'s to write --')
