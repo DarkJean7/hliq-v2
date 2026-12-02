@@ -138,9 +138,10 @@ console.log('\n-- phone: the More drawer has the same groups --')
   ok('its sections are the bar\'s groups, in order', JSON.stringify(more.map(x => x[0]).filter(Boolean)) === JSON.stringify(GROUPS), more.map(x => x[0]))
   const rows = (g) => more.find(x => x[0] === g)?.[1] ?? []
   ok('Account', JSON.stringify(rows('Account')) === JSON.stringify(['History', 'Transfers', 'Calendar', 'Allocation', 'Scoreboard']), rows('Account'))
-  ok('Research', JSON.stringify(rows('Research')) === JSON.stringify(['Markets', 'Analysis/Signals/Pulse', 'Infinite Forest', 'Trade Journal', 'Watch']), rows('Research'))
-  ok('Community', JSON.stringify(rows('Community')) === JSON.stringify(['Leaderboard', 'Bot Pit', 'Explorer', 'Global Chat']), rows('Community'))
-  ok('Bots', JSON.stringify(rows('Bots').slice(0, 5)) === JSON.stringify(['Strategies', 'Portfolios', 'Simulator', 'Labs', 'Performance']), rows('Bots'))
+  ok('Research', JSON.stringify(rows('Research')) === JSON.stringify(['Markets', 'Analysis/Signals/Pulse', 'Infinite Forest', 'Trade Journal', 'Watch', 'Simulator', 'Labs']), rows('Research'))
+  ok('Community', JSON.stringify(rows('Community')) === JSON.stringify(['Leaderboard', 'Explorer', 'Global Chat']), rows('Community'))
+  // 'change it to index bots. also move bot pit top Bots tab. move simulator and lab to research'
+  ok('Bots', JSON.stringify(rows('Bots').filter(x => x !== 'Grid Ladder').slice(0, 4)) === JSON.stringify(['Bot Pit', 'Strategies', 'Index Bots', 'Performance']), rows('Bots'))
   const fits = await p.evaluate(() => [...document.querySelectorAll('#mobMoreDrawer .mob-more-grid > button')].every(b => b.scrollWidth <= b.clientWidth + 1))
   ok('every label fits its button (Analysis/Signals/Pulse is long)', fits)
   if (SHOTS) await p.screenshot({ path: SHOTS + '/menu-more.png' })

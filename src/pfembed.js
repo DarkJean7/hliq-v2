@@ -14,7 +14,7 @@
  *   phone    More → Portfolios / Markets opens it as a full-screen sheet with a close button
  */
 const PAGES = {
-  portfolios: { src: '/portfolios?embed=1', title: 'Portfolios', frame: 'pfEmbedFrame', sheet: 'pfEmbedSheet' },
+  portfolios: { src: '/portfolios?embed=1', title: 'Index Bots', frame: 'pfEmbedFrame', sheet: 'pfEmbedSheet' },
   markets:    { src: '/markets?embed=1',    title: 'Markets',    frame: 'mkEmbedFrame', sheet: 'mkEmbedSheet' },
 }
 

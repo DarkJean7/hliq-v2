@@ -80,7 +80,8 @@ console.log('\n-- the screen --')
   // Desktop opened it over the page until "fix explorer tab size in desktop. make it like the
   // others": the menu and the sidebar now switch to its tab; the phone's More opens it full screen.
   t('full screen from the phone\'s More', (h.match(/window\.__openExplorer\(\)/g) ?? []).length === 1)
-  t('a tab in Community on desktop: the menu and the sidebar', /Bot Pit<\/button>\s*<button class="nav-tab" onclick="switchTab\('explorer',this\)">Explorer/.test(h) && h.includes(`data-tab="explorer" onclick="switchTab('explorer',null);setSidebarActive(this)"`) && h.includes('id="tab-explorer"'))
+  // Its neighbour is the Leaderboard now: Bot Pit moved to the top of Bots ("move bot pit top Bots tab").
+  t('a tab in Community on desktop: the menu and the sidebar', /Leaderboard<\/button>\s*<button class="nav-tab" onclick="switchTab\('explorer',this\)">Explorer/.test(h) && h.includes(`data-tab="explorer" onclick="switchTab('explorer',null);setSidebarActive(this)"`) && h.includes('id="tab-explorer"'))
   t('mounted in its own pane', fs.readFileSync('src/main.js', 'utf8').includes("if (name === 'explorer') window.__openExplorer(null, document.getElementById('deskExplorer'))"))
 }
 
