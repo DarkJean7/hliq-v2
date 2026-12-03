@@ -161,7 +161,9 @@ t('the phone counts it as a full-page tab', ["const _MOBV_FULLPAGE", "const mobi
 t('the dev server has a twin', fs.readFileSync('vite.config.js', 'utf8').includes("path === '/agents-data'"))
 const view = fs.readFileSync('src/agentsview.js', 'utf8')
 t('its journal scrolls sideways (data-dragscroll); positions are cards that wrap', (view.match(/class="ag-tbl-wrap" data-dragscroll/g) ?? []).length === 1 && view.includes('<div class="ag-poss">'))
-t('no fixed overlay left', !view.includes('agentArenaOverlay') && !fs.readFileSync('src/agents.css', 'utf8').includes('position: fixed'))
+// The arena is a tab, not an overlay. The one fixed layer is the expanded chart (.ag-full), opened on purpose.
+{ const fixed = fs.readFileSync('src/agents.css', 'utf8').split(/\r?\n/).filter(l => l.includes('position: fixed'))
+  t('no fixed overlay left: only the expanded chart is fixed', !view.includes('agentArenaOverlay') && fixed.length === 1 && fixed[0].startsWith('.ag-full {'), fixed) }
 const runnerSrc = fs.readFileSync('src/agentrunner.js', 'utf8')
 t('a position carries liq price (null kept, not 0), margin, cross and funding', runnerSrc.includes("liq: p.liquidationPx == null ? null : Number(p.liquidationPx), margin: Number(p.marginUsed)") && runnerSrc.includes("funding: -Number(p.cumFunding?.sinceOpen ?? 0)"))
 // Realized now adds Oracle 3.0's trims (profit taken off a position it keeps) to the closes and stops.

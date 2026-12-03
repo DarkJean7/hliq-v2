@@ -118,3 +118,12 @@ button.ag-leg:hover { border-color: var(--border); }
 .ag-follow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 4px 0 12px; }
 .ag-follow button { border: 1px solid var(--accent); background: color-mix(in oklch, var(--accent) 12%, transparent); color: var(--accent); border-radius: 10px; padding: 8px 14px; font-size: 13px; font-weight: 700; cursor: pointer; }
 .ag-follow span { font-size: 11.5px; color: var(--muted); }
+
+/* Expand: the chart over the whole screen (agentsview.js paintFull). The button or Escape closes it. */
+.ag-legend { position: relative; padding-right: 34px; }
+.ag-expand { position: absolute; top: -4px; right: -4px; width: 30px; height: 30px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel-2, var(--bg3)); color: var(--fg, var(--text)); font-size: 15px; line-height: 1; cursor: pointer; display: grid; place-items: center; }
+.ag-expand:hover { border-color: var(--muted); }
+.ag-full { position: fixed; inset: 0; z-index: 100055; background: var(--bg, #0b0d10); padding: max(14px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left)); box-sizing: border-box; overflow: hidden; color: var(--fg, var(--text)); }
+.ag-full .ag-chart { height: 100%; box-sizing: border-box; }
+.ag-full .ag-legend { max-height: 30vh; overflow-y: auto; }
+.ag-full .ag-expand { top: 0; right: 0; }

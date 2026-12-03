@@ -144,6 +144,29 @@ for (const [label, opts] of [['phone', { ...devices['iPhone 14 Pro'] }], ['deskt
   await p.mouse.move(box.x + box.width * 0.75, box.y + box.height / 2)
   await waitFor(p, 'the readout', () => getComputedStyle(document.querySelector('.ag-tip')).display !== 'none', null, 4000)
   t(`${label}: hovering the chart reads every agent at that time`, await p.evaluate(() => document.querySelectorAll('.ag-tip > div i').length), 6)
+  await p.mouse.move(0, 0)
+
+  // "make the bot pit chart expandable": ⤢ opens it over the whole screen, taller and as wide as
+  // the window; the legend still picks a bot there; ✕ (or Escape) closes it.
+  await p.click('#agentArena [data-ag-expand]')
+  await waitFor(p, 'the full-screen chart', () => !!document.querySelector('.ag-full .ag-chart svg'))
+  const full = await p.evaluate(() => {
+    const ov = document.querySelector('.ag-full'), r = ov.getBoundingClientRect(), svg = ov.querySelector('svg').getBoundingClientRect()
+    const inline = document.querySelector('#agentArena .ag-chart svg').getBoundingClientRect()
+    const top = document.elementFromPoint(innerWidth / 2, innerHeight / 2)
+    return { cover: r.width === innerWidth && r.height === innerHeight, taller: svg.height > inline.height * 1.4, fits: svg.bottom <= innerHeight + 1 && svg.right <= innerWidth + 1,
+      onTop: ov.contains(top), lines: ov.querySelectorAll('path.ag-line').length }
+  })
+  t(`${label}: the expanded chart covers the screen, taller, fits, on top of everything`, full, { cover: true, taller: true, fits: true, onTop: true, lines: 6 })
+  await p.click('.ag-full .ag-leg[data-ag-focus="momentum"]')
+  t(`${label}: a bot can be picked in the expanded chart`, await p.evaluate(() => document.querySelector('.ag-full .ag-chart')?.classList.contains('has-focus')), true)
+  await p.click('.ag-full .ag-leg[data-ag-focus="momentum"]')
+  await p.click('.ag-full [data-ag-expand]')
+  t(`${label}: ✕ closes it`, await p.evaluate(() => !document.querySelector('.ag-full')), true)
+  await p.click('#agentArena [data-ag-expand]')
+  await waitFor(p, 'the full-screen chart again', () => !!document.querySelector('.ag-full'))
+  await p.keyboard.press('Escape')
+  t(`${label}: so does Escape`, await p.evaluate(() => !document.querySelector('.ag-full')), true)
 
   await p.click('.ag-card[data-ag="momentum"] [data-ag-open]')
   await waitFor(p, 'the card opens', () => !!document.querySelector('.ag-card[data-ag="momentum"] .ag-body'))

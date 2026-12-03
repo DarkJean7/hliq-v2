@@ -30,6 +30,9 @@ function ago(ms, T) {
 
 let data = null, err = null, timer = null, open = new Set(), T = (en) => en
 let focus = null                     // the bot picked on the chart: its line on top, the rest faded
+// "make the bot pit chart expandable": the chart opened over the whole screen. Its layer hangs off
+// document.body, not the tab, so no transformed ancestor can trap its position: fixed.
+let expanded = false, fullEl = null
 let rkDraft = null, rkStatus = ''   // Rekt-01's settings being edited, and what the last save said
 let rkCtl = '', rkBusy = false       // what its last control said, and one at a time
 
@@ -37,8 +40,8 @@ let rkCtl = '', rkBusy = false       // what its last control said, and one at a
 function pctCurve(a) { return (a.curve ?? []).map(([t, v]) => [t, (v / a.start - 1) * 100]) }
 
 
-function chartHtml(agents, width = 640) {
-  const W = Math.max(260, Math.round(width)), H = 220, L = 44, R = 12, Tp = 10, B = 22
+function chartHtml(agents, width = 640, height = 220) {
+  const W = Math.max(260, Math.round(width)), H = Math.max(220, Math.round(height)), L = 44, R = 12, Tp = 10, B = 22
   const series = agents.map(a => ({ a, c: pctCurve(a) })).filter(s => s.c.length)
   const pts = series.flatMap(s => s.c)
   if (pts.length < 2) return `<div class="ag-chart-empty">${T('The chart fills in as the bots trade — one point an hour.', 'El gráfico se llena a medida que operan — un punto por hora.')}</div>`
@@ -47,7 +50,7 @@ function chartHtml(agents, width = 640) {
   const pad = Math.max(0.5, (hi - lo) * 0.08); lo -= pad; hi += pad
   const x = (t) => L + (t1 > t0 ? (t - t0) / (t1 - t0) : 1) * (W - L - R)
   const y = (v) => Tp + (hi - v) / (hi - lo) * (H - Tp - B)
-  const step = niceStep((hi - lo) / 4)
+  const step = niceStep((hi - lo) / Math.max(4, Math.round(H / 60)))   // more lines on the taller, expanded chart
   const ticks = []
   for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) ticks.push(+v.toFixed(6))
   const grid = ticks.map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" class="${v === 0 ? 'ag-zero' : 'ag-grid'}"/><text x="${L - 6}" y="${(y(v) + 3.5).toFixed(1)}" class="ag-ax" text-anchor="end">${v > 0 ? '+' : ''}${+v.toFixed(2)}%</text>`).join('')
@@ -63,8 +66,9 @@ function chartHtml(agents, width = 640) {
     // A wide, invisible twin to press: a 2px line is too thin to hit with a finger.
     + `<path class="ag-hit" data-ag-focus="${esc(a.id)}" d="${d(c)}" fill="none" stroke="transparent" stroke-width="14"/>`).join('')
   const legend = series.map(({ a }) => `<button type="button" class="ag-leg${a.id === on ? ' on' : ''}" data-ag-focus="${esc(a.id)}" aria-pressed="${a.id === on}"><i style="background:${a.color}"></i>${esc(a.name)}</button>`).join('')
+  const xb = `<button type="button" class="ag-expand" data-ag-expand aria-label="${esc(expanded ? T('Close the full-screen chart', 'Cerrar el gráfico a pantalla completa') : T('Expand the chart', 'Ampliar el gráfico'))}" title="${esc(expanded ? T('Close', 'Cerrar') : T('Expand', 'Ampliar'))}">${expanded ? '✕' : '⤢'}</button>`
   return `<div class="ag-chart${on ? ' has-focus' : ''}" data-t0="${t0}" data-t1="${t1}" data-l="${L}" data-r="${R}" data-w="${W}">
-    <div class="ag-legend">${legend}</div>
+    <div class="ag-legend">${legend}${xb}</div>
     <svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(T('Return since start, per bot', 'Rentabilidad desde el inicio, por bot'))}">${grid}${xl}${lines}<line class="ag-cross" x1="0" x2="0" y1="${Tp}" y2="${H - B}" style="display:none"/></svg>
     <div class="ag-tip" style="display:none"></div>
   </div>`
@@ -217,6 +221,29 @@ function paint() {
   // Not while someone is typing in Rekt-01's settings: a repaint would take the field from under them.
   if (document.activeElement?.closest?.('[data-rk-form]') && body.contains(document.activeElement)) return
   body.innerHTML = bodyHtml()
+  paintFull()
+}
+
+// The expanded chart: as wide and as tall as the window, less its padding and the legend.
+function paintFull() {
+  if (!expanded || !data?.agents || !showing()) { closeFull(); return }
+  if (!fullEl) {
+    fullEl = document.createElement('div')
+    fullEl.className = 'ag-full'
+    fullEl.setAttribute('role', 'dialog')
+    fullEl.setAttribute('aria-modal', 'true')
+    document.body.appendChild(fullEl)
+    wire(fullEl)
+  }
+  const pad = 28
+  fullEl.innerHTML = chartHtml(data.agents, innerWidth - pad - 22, 220)
+  // Measure the legend as it wrapped at this width, then give the plot the rest of the height.
+  const leg = fullEl.querySelector('.ag-legend')?.offsetHeight ?? 40
+  fullEl.innerHTML = chartHtml(data.agents, innerWidth - pad - 22, innerHeight - pad - leg - 30)
+}
+function closeFull() {
+  expanded = false
+  fullEl?.remove(); fullEl = null
 }
 
 let lastLoad = 0
@@ -281,7 +308,7 @@ export function renderAgentArena(host, { t, header = '', enter = false } = {}) {
   }
   clearInterval(timer)
   // Stops itself once the tab is left, rather than relying on every way out to stop it.
-  timer = setInterval(() => { if (!showing()) { clearInterval(timer); timer = null; return } if (document.visibilityState === 'visible') load() }, 60_000)
+  timer = setInterval(() => { if (!showing()) { clearInterval(timer); timer = null; closeFull(); return } if (document.visibilityState === 'visible') load() }, 60_000)
 }
 
 let resizeWired = false
@@ -289,6 +316,7 @@ function wire(ov) {
     ov.addEventListener('click', (e) => {
       const b = e.target.closest('[data-ag-open]')
       if (b) { const id = b.dataset.agOpen; open.has(id) ? open.delete(id) : open.add(id); paint() }
+      if (e.target.closest('[data-ag-expand]')) { expanded = !expanded; expanded ? paintFull() : closeFull(); return }
       const f = e.target.closest('[data-ag-focus]')
       if (f) { const id = f.dataset.agFocus; focus = focus === id ? null : id; paint() }
       if (e.target.closest('[data-rk-save]')) saveRekt(e.target.closest('[data-rk-form]'))
@@ -304,6 +332,7 @@ function wire(ov) {
       resizeWired = true
       let rz = null
       addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (showing()) paint() }, 150) })
+      addEventListener('keydown', (e) => { if (e.key === 'Escape' && expanded) { closeFull(); paint() } })
     }
 }
 
