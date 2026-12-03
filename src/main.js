@@ -14641,9 +14641,16 @@ function _mobVCoinIcon(coin) {
 
 // Friendly, teaching empty-state — turns a dead end into a next step for newcomers.
 // Shows a plain-language line plus quick actions (Trade / Practice) instead of a bare label.
-function _emptyTeach(title, body) {
+/**
+ * The empty state for a list that teaches what the list is for.
+ *
+ * The icon says what is EMPTY, and is the caller's to choose. It was one hardcoded seedling for
+ * every one of these, which reads as growth and had nothing to do with the list under it — an
+ * odd thing to meet above an account down 41% on the day. Nothing here is a forecast.
+ */
+function _emptyTeach(title, body, icon = '📭') {
   return `<div style="padding:40px 24px;text-align:center;max-width:360px;margin:0 auto">
-    <div style="font-size:34px;margin-bottom:8px;opacity:.7">🌱</div>
+    <div style="font-size:34px;margin-bottom:8px;opacity:.7">${icon}</div>
     <div style="font-size:15px;font-weight:800;margin-bottom:6px">${esc(title)}</div>
     <div style="font-size:13px;line-height:1.6;color:var(--muted)">${esc(body)}</div>
     <div style="display:flex;gap:8px;justify-content:center;margin-top:16px;flex-wrap:wrap">
@@ -21197,7 +21204,7 @@ function _mobVRenderContent(tick = false) {
     _initLongPressAlerts()   // hold-press a position card → quick price alert (idempotent)
     const allPos = state.perpState?.assetPositions ?? []
     const rawPos = allPos.filter(ap => parseFloat(ap.position.szi ?? 0) !== 0)
-    if (!rawPos.length) { el.innerHTML = _emptyTeach('No open trades yet', 'A “position” is a trade you\'ve opened. Tap Trade to make your first one — or practice with fake money first.'); return }
+    if (!rawPos.length) { el.innerHTML = _emptyTeach('No open trades yet', 'A “position” is a trade you\'ve opened. Tap Trade to make your first one — or practice with fake money first.', '📭'); return }
     const pos = [...rawPos].sort((a, b) => {
       const pa = a.position, pb = b.position
       if (_mobVPosSortBy === 'name') {
@@ -21425,7 +21432,7 @@ function _mobVRenderContent(tick = false) {
 
   if (_mobVActiveTab === 'orders') {
     const rawOrders = state.openOrders ?? []
-    if (!rawOrders.length) { el.innerHTML = _emptyTeach('No open orders', 'Orders are trades waiting to happen at a price you set (like “buy if it drops to $X”). You don\'t have any pending.'); return }
+    if (!rawOrders.length) { el.innerHTML = _emptyTeach('No open orders', 'Orders are trades waiting to happen at a price you set (like “buy if it drops to $X”). You don\'t have any pending.', '🧾'); return }
     // Orders are static (price/size fixed until filled or cancelled), so on a tick skip the
     // rebuild entirely unless the order set changed. Include select-mode so the UI still reacts.
     if (_mobVTickSkip(tick, 'ord:' + _mobVOrdSelMode + ':' + [...rawOrders].map(o => `${o.oid}:${o.sz}:${o.limitPx}:${o.triggerPx}:${_mobVOrdSel.has(o.oid) ? 1 : 0}`).join('|'))) return
