@@ -8963,3 +8963,7 @@ html.has-bg-image .oc-card { background: color-mix(in oklch, var(--panel) 88%, #
 
 /* The leverage setting an order went in at (src/levlog.js), in History and the Trade Journal. */
 .lev-pill { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 6px; font-size: 10.5px; font-weight: 700; line-height: 1.5; color: var(--fg-2, #c9cdd6); background: rgba(255,255,255,.06); border: 1px solid var(--border2, #2a2f3a); vertical-align: middle; white-space: nowrap; }
+
+/* Desktop Strats in All Accounts: the running bots of every wallet, each with Stop (main.js _deskAllAcctBotsPaint). */
+.desk-aa-bots { margin: 0 0 14px; padding: 14px 16px 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel, var(--bg2)); }
+.desk-aa-bots .mob-v-row { padding-left: 0; padding-right: 0; }

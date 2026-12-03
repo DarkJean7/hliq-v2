@@ -9662,6 +9662,7 @@ async function loadAllAccountsDashboard() {
     // Refresh the mobile view once bot status lands: the Strats badge counts from it, and
     // the Strats tab lists the running bots.
     if (_isMobView()) _mobVRenderContent()
+    _deskAllAcctBotsPaint()
   }).catch(() => {})
   setMultiAcctStrict(true)   // any unrouted signed action now throws instead of mis-signing
 
@@ -28901,8 +28902,57 @@ function _allAcctRunningHtml() {
           <div class="mob-v-row-sub"><span class="notranslate" style="color:var(--accent)">${esc(r.label)}</span></div>
         </div>
         <button class="mob-v-setting-btn" onclick="window._mobShowStratLogs('${esc(r.type)}','${esc(r.inst)}','${esc(r.addr)}')">Logs</button>
+        <button class="mob-v-setting-btn" data-aa-stop="${esc(r.addr)}|${esc(r.type)}|${esc(r.inst)}" style="margin-left:6px;background:var(--red);color:#fff;border-color:var(--red)"
+          onclick="window._allAcctStopBot('${esc(r.type)}','${esc(r.inst)}','${esc(r.addr)}',this)">■ ${_T('Stop', 'Detener')}</button>
       </div>`).join('') : `<div class="mob-v-empty">${
         _T('No bots running on any account in this view.', 'Ningún bot activo en las cuentas de esta vista.')}</div>`}`
+}
+
+// All Accounts: stop a bot on whichever wallet runs it. This browser holds each wallet's agent
+// key, so the stop is signed as THAT wallet — the address goes in the body and serverFetch
+// logs in with its own key (_ensureBotToken). state.addr is the "__all_accounts__" sentinel
+// here and is never used; a wallet with no key on this device is told so, not sent unsigned.
+async function _allAcctStopBot(type, inst, addr, btn) {
+  if (!_isRealAddr(addr)) return
+  const who = _maLoad().find(w => w.addr.toLowerCase() === addr.toLowerCase())?.label || (addr.slice(0, 6) + '…' + addr.slice(-4))
+  const name = (_BOT_LABELS[type] || type) + (inst ? ' · ' + inst : '')
+  if (!_agentKeyGet(addr)) {
+    _appAlert(_T(`${who} has no agent key on this device, so its bots cannot be controlled from here. Add its key in Settings, or stop it from the device that has it.`,
+      `${who} no tiene clave de agente en este dispositivo, así que sus bots no se pueden controlar desde aquí. Añade su clave en Ajustes, o deténlo desde el dispositivo que la tiene.`))
+    return
+  }
+  if (!await _appConfirm({ title: _T('Stop this bot?', '¿Detener este bot?'), body: `${name} — ${who}`, confirmText: _T('Stop', 'Detener'), danger: true })) return
+  if (btn) { btn.disabled = true; btn.textContent = '…' }
+  try {
+    const r = await serverFetch('/api/stop', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type, address: addr, instance: inst ?? '' }),
+    })
+    if (r?.ok === false) { _appAlert(_T('Could not stop: ', 'No se pudo detener: ') + (r.error || '')); if (btn) { btn.disabled = false; btn.textContent = '■ ' + _T('Stop', 'Detener') }; return }
+    const k = Object.keys(_maBotStatus).find(a => a.toLowerCase() === addr.toLowerCase())
+    if (k) _maBotStatus[k] = _maBotStatus[k].filter(b => b !== (inst ? `${type}:${inst}` : type))
+    _allAcctBotsRefresh()
+    _botStatusMine().then(s => { _maBotStatus = s ?? {}; _allAcctBotsRefresh() }).catch(() => {})
+  } catch {
+    _appAlert('Server unreachable.')
+    if (btn) { btn.disabled = false; btn.textContent = '■ ' + _T('Stop', 'Detener') }
+  }
+}
+window._allAcctStopBot = _allAcctStopBot
+
+// Repaint every place the cross-account list is shown: the cards' bot pills, the phone's
+// Strats tab, and the desktop Strats tab (which had no All Accounts list at all).
+function _allAcctBotsRefresh() {
+  try { _syncAllAcctCards() } catch {}
+  if (_isMobView()) { if (_mobVActiveTab === 'strategies') _mobVRenderContent() }
+  _deskAllAcctBotsPaint()
+}
+function _deskAllAcctBotsPaint() {
+  const el = document.getElementById('deskAllAcctBots')
+  if (!el) return
+  if (!state.isAllAccounts) { el.style.display = 'none'; el.innerHTML = ''; return }
+  el.style.display = ''
+  el.innerHTML = _allAcctRunningHtml()
 }
 
 // Read a "--flag value" pair out of a persisted bot's launch args.
@@ -31679,6 +31729,7 @@ function updateServerBadge() {
 let _deskDevSig = ''
 
 function updateAllStrategyButtons() {
+  try { _deskAllAcctBotsPaint() } catch {}
   // The desktop panel has no render pass of its own, so this poll is where it learns the
   // subscription state. Throttled inside _subRefresh, so calling it here is cheap.
   _subRefresh()
