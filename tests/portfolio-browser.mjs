@@ -343,7 +343,7 @@ async function run(label, opts) {
   await cardBtn('#pfGallery [data-del="l:0"]')
   ok('the first tap on × only asks', await p.locator('#pfGallery [data-load]').count() === 1 && /Delete\?/.test(await p.textContent('#pfGallery [data-del="l:0"]')))
   await cardBtn('#pfGallery [data-del="l:0"]')
-  ok('the second deletes it', await p.locator('#pfGallery [data-load]').count() === 0 && /Portfolios you save appear here/.test(await p.textContent('#pfGallery')))
+  ok('the second deletes it', await p.locator('#pfGallery [data-load]').count() === 0 && /Indexes you save appear here/.test(await p.textContent('#pfGallery')))
 
   // ── featured portfolios: everyone sees them; only the developer changes them ──
   ok('a visitor sees the featured portfolio, with its description and return', await waitFor(p, 'featured', () => /Featured One/.test(document.getElementById('pfFeatured').textContent) && /%/.test(document.querySelector('#pfFeatured .pf-gc-ret')?.textContent ?? '')) && /Picked by us\./.test(await p.textContent('#pfFeatured')))
@@ -400,9 +400,9 @@ async function run(label, opts) {
   // Each list can be folded away, and stays folded.
   await waitFor(p, 'featured back', () => document.querySelectorAll('#pfFeatured [data-load]').length === 1)
   await p.click('#pfHideFeatured')
-  ok('Hide folds Featured to one line', await p.locator('#pfFeatured [data-load]').count() === 0 && /1 featured portfolio hidden/.test(await p.textContent('#pfFeatured')) && (await p.textContent('#pfHideFeatured')).trim() === 'Show')
+  ok('Hide folds Featured to one line', await p.locator('#pfFeatured [data-load]').count() === 0 && /1 featured index hidden/.test(await p.textContent('#pfFeatured')) && (await p.textContent('#pfHideFeatured')).trim() === 'Show')
   await p.click('#pfHideLocal')
-  ok('and the device-only list too', await p.locator('#pfGallery [data-load]').count() === 0 && /portfolio of yours hidden/.test(await p.textContent('#pfGallery')))
+  ok('and the device-only list too', await p.locator('#pfGallery [data-load]').count() === 0 && /index of yours hidden/.test(await p.textContent('#pfGallery')))
   await p.reload({ waitUntil: 'domcontentloaded' })
   await waitFor(p, 'folded after reload', () => !!document.querySelector('#pfFeatured .pf-gal-folded') && !!document.querySelector('#pfGallery .pf-gal-folded'))
   ok('both stay hidden after a reload', await p.locator('.pf-gal-folded').count() === 2)

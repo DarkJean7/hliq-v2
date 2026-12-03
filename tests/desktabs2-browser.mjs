@@ -57,8 +57,8 @@ const paneW = (id) => p.evaluate((i) => document.getElementById(i)?.getBoundingC
 
 console.log('\n-- the names and the menus --')
 ok('Research has "Analysis/Signals/Pulse"', await p.evaluate(() => [...document.querySelectorAll('.nav-group[data-group="research"] .nav-tab')].some(b => b.textContent.trim() === 'Analysis/Signals/Pulse')))
-ok('Account has Allocation', await p.evaluate(() => [...document.querySelectorAll('.nav-group[data-group="account"] .nav-tab')].some(b => b.textContent.trim() === 'Allocation')))
-await click('Allocation')
+ok('Account has Allocation', await p.evaluate(() => [...document.querySelectorAll('.nav-group[data-group="account"] .nav-tab')].some(b => b.textContent.trim() === 'Allocation/Exposure/What Moved')))
+await click('Allocation/Exposure/What Moved')
 await until('allocation', () => p.evaluate(() => document.getElementById('tab-allocation').classList.contains('active')))
 ok('and it opens the Allocation tab', await p.evaluate(() => document.getElementById('tab-allocation').classList.contains('active')))
 const refW = await paneW('tab-allocation')

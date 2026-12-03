@@ -8,7 +8,7 @@ const COST = 0.001
 /** log: [[coin, hours, score, sigma, t]]; candles: { coin: [[t,o,h,l,c]] } (4h). */
 // seed: positions held at `from` ([{ coin, side, sz, entry, stop, lev }]) with the account worth
 // seedEq then — so a replay can pick up a live bot mid-trade.
-export function simulate(bot, { log, candles, from, to, startEq = 1000, seed = [], seedEq = null, cool = 24 * HOUR }) {
+export function simulate(bot, { log, candles, from, to, startEq = 1000, seed = [], seedEq = null, cool = 24 * HOUR, index }) {
   const by24 = {}, by1 = {}
   for (const [coin, hrs, score, sigma, t] of log) {
     const m = hrs === 24 ? by24 : hrs === 1 ? by1 : null
@@ -66,7 +66,7 @@ export function simulate(bot, { log, candles, from, to, startEq = 1000, seed = [
       p.bestPx = p.side === 'long' ? Math.max(p.bestPx, m) : Math.min(p.bestPx, m)
       return { coin, side: p.side, openedAt: p.openedAt, entryPx: p.entry, mark: m, szi: p.side === 'long' ? p.sz : -p.sz, sz0: p.sz0, upnl: u, bestPx: p.bestPx, tier: p.tier ?? 0, stopPx: p.stop }
     })
-    const ctx = { now: T, readings: R24, fast: R1, held, cool: Object.fromEntries(Object.entries(coolUntil).filter(([, u]) => u > T)), equity: eq, marks: {} }
+    const ctx = { now: T, readings: R24, fast: R1, held, cool: Object.fromEntries(Object.entries(coolUntil).filter(([, u]) => u > T)), equity: eq, marks: {}, index }
     const wanted = bot.decide(ctx)
     if (wanted) {
       const want = new Map(wanted.map(w => [w.coin, w]))

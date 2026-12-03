@@ -25,6 +25,7 @@ import { AGENTS, planOf, sizeFor, maxDrawdown, thin } from './agents.js'
 import { marketFor } from './paperhost.js'
 import { splitAdjusted, AGENTS_V2 } from './agents2.js'
 import { oracle3 } from './oracle3.js'
+import { indexBot } from './indexbot.js'
 import { rektAgent, cleanConfig, initLearn } from './rekt.js'
 import { maxRunupPct } from './runup.js'
 import { tradeWindows } from './tradegroup.js'
@@ -54,9 +55,10 @@ const sideOf = (szi) => (szi > 0 ? 'long' : 'short')
  */
 // Bot Pit 2.0 runs beside v1, each on its own $1,000 (src/agents2.js), so every card is a comparison.
 // Oracle 3.0 is 1.0 with profit-taking (src/oracle3.js), on its own $1,000 like the rest.
-export const ALL_AGENTS = [...AGENTS, ...AGENTS_V2, oracle3, rektAgent]
+// Insolvent Index trades only the featured "insolvent" index (src/indexbot.js).
+export const ALL_AGENTS = [...AGENTS, ...AGENTS_V2, oracle3, indexBot, rektAgent]
 
-export function createAgentRunner({ dir, paperHost, post, readings = () => ({}), fastReadings = () => ({}), oracleDir, now = () => Date.now(), log = console, agents = ALL_AGENTS, rng = Math.random }) {
+export function createAgentRunner({ dir, paperHost, post, readings = () => ({}), fastReadings = () => ({}), indexOf = () => null, oracleDir, now = () => Date.now(), log = console, agents = ALL_AGENTS, rng = Math.random }) {
   mkdirSync(dir, { recursive: true })
   const SECRET = join(dir, 'secret'), STATE = join(dir, 'state.json'), SUMMARY = join(dir, 'summary.json'), LEASE = join(dir, 'lease')
   // The agents' rows on the paper leaderboard, and their trades for its Visit view (src/paperboard.js).
@@ -180,7 +182,8 @@ export function createAgentRunner({ dir, paperHost, post, readings = () => ({}),
       const held = reconcile(P, a, as)
       for (const [c, u] of Object.entries(as.cool)) if (u <= t) delete as.cool[c]
       if (a.stateful) as.learn ??= initLearn(t)
-      const wanted = a.decide({ ...ctxBase, now: t, held, cool: as.cool, learn: as.learn, config: ctxBase.config, equity: P.paperEquity(), rng })
+      const index = a.indexName ? (indexOf(a.indexName) ?? null) : undefined
+      const wanted = a.decide({ ...ctxBase, index, now: t, held, cool: as.cool, learn: as.learn, config: ctxBase.config, equity: P.paperEquity(), rng })
       if (wanted == null) { if (as.journal.at(-1)?.kind !== 'skip') as.journal.push({ t, kind: 'skip', why: 'data missing: nothing changed' }); return }
       const { close, open } = planOf(held, wanted)
       for (const h of close) {

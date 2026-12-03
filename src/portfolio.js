@@ -88,7 +88,7 @@ function decodeShare(h) {
     const j = JSON.parse(decodeURIComponent(escape(atob(m[1].replace(/-/g, '+').replace(/_/g, '/')))))
     if (!Array.isArray(j.i)) return null
     return {
-      name: String(j.n || 'Shared portfolio').slice(0, 40),
+      name: String(j.n || 'Shared index').slice(0, 40),
       desc: String(j.d ?? '').slice(0, 280),
       items: j.i.slice(0, 30).map(([coin, w, sh]) => ({ coin: String(coin), sym: String(coin).replace(/^.*:/, ''), kind: String(coin).includes(':') ? 'hip3' : String(coin).startsWith('@') ? 'spot' : 'perp', w: Number(w) || 0, side: sh ? 'short' : 'long' })),
       weighting: 'custom', featuredId: null,
@@ -564,7 +564,7 @@ function cardHtml(p, ref, { kind, res = galResult(p) }) {
   // Delete: always on your own; on a featured one, for the developer only.
   const canDel = kind === 'local' || isDev()
   const del = canDel ? `<button class="pf-gc-del${delArmed === ref ? ' is-armed' : ''}" data-del="${ref}" aria-label="${kind === 'featured' ? 'Remove from featured' : 'Delete'} ${esc(p.name)}">${delArmed === ref ? (kind === 'featured' ? 'Remove?' : 'Delete?') : '×'}</button>` : ''
-  const pub = kind === 'local' && isDev() ? `<button class="pf-gc-pub" data-pub="${ref}" title="Show this portfolio to everyone, under Featured">Publish</button>` : ''
+  const pub = kind === 'local' && isDev() ? `<button class="pf-gc-pub" data-pub="${ref}" title="Show this index to everyone, under Featured">Publish</button>` : ''
   return `<div class="pf-gc${editing ? ' is-editing' : ''}${kind === 'featured' ? ' pf-gc--featured' : ''}" data-load="${ref}" role="button" tabindex="0" aria-label="Open ${esc(p.name)} in the builder">
     <div class="pf-gc-top">
       <div class="pf-gc-name"><b>${esc(p.name)}</b><small>${kind === 'featured' ? '<span class="pf-gc-badge">Featured</span> · ' : ''}${live.length} holding${live.length === 1 ? '' : 's'}${tag}</small></div>
@@ -595,23 +595,23 @@ function renderGallery() {
   $('pfGalTf').querySelectorAll('button').forEach(b => b.classList.toggle('is-on', b.dataset.g === galTf))
   hideButtons()
   // Featured: unknown is not empty — "loading" and "could not load" each say so.
-  fe.innerHTML = galHidden.featured ? `<button class="pf-gal-folded" data-hide="featured">${featured ? plural(featured.length, 'featured portfolio', 'featured portfolios') : 'Featured portfolios'} hidden · <b>Show</b></button>`
-    : featuredState === 'loading' && !featured ? '<div class="pf-gal-empty">Loading featured portfolios…</div>'
-    : featuredState === 'failed' ? '<div class="pf-gal-empty">Featured portfolios did not load. <button class="pf-btn pf-btn--ghost" data-featured-retry>Retry</button></div>'
+  fe.innerHTML = galHidden.featured ? `<button class="pf-gal-folded" data-hide="featured">${featured ? plural(featured.length, 'featured index', 'featured indexes') : 'Featured indexes'} hidden · <b>Show</b></button>`
+    : featuredState === 'loading' && !featured ? '<div class="pf-gal-empty">Loading featured indexes…</div>'
+    : featuredState === 'failed' ? '<div class="pf-gal-empty">Featured indexes did not load. <button class="pf-btn pf-btn--ghost" data-featured-retry>Retry</button></div>'
     : featured.length ? sortCards(featured.map(p => ({ p, ref: 'f:' + p.id, res: galResult(p) }))).map(e => cardHtml(e.p, e.ref, { kind: 'featured', res: e.res })).join('')
-    : `<div class="pf-gal-empty">${isDev() ? 'Nothing featured yet. Press <b>Publish</b> on one of your portfolios to show it to everyone.' : 'No featured portfolios yet.'}</div>`
+    : `<div class="pf-gal-empty">${isDev() ? 'Nothing featured yet. Press <b>Publish</b> on one of your indexes to show it to everyone.' : 'No featured indexes yet.'}</div>`
   $('pfDevNote').innerHTML = isDev()
-    ? 'Developer mode: you can publish, update and remove featured portfolios. <button data-dev-out>Sign out</button>'
+    ? 'Developer mode: you can publish, update and remove featured indexes. <button data-dev-out>Sign out</button>'
     : 'Built by Insolvent. Open one to test it — your changes stay on your device. <button data-dev-in>Developer sign-in</button>'
   const saved = store.get(SAVED_KEY, [])
   const cards = sortCards(saved.map((p, k) => ({ p, ref: 'l:' + k, res: galResult(p) }))).map(e => cardHtml(e.p, e.ref, { kind: 'local', res: e.res }))
   const sel = $('pfGalSort')
   if (sel && !sel.options.length) sel.innerHTML = SORTS.map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join('')
   if (sel) sel.value = galSort
-  cards.push(`<button class="pf-gc pf-gc--new" data-new><span>+</span>New portfolio</button>`)
-  el.innerHTML = galHidden.local ? `<button class="pf-gal-folded" data-hide="local">${plural(saved.length, 'portfolio', 'portfolios')} of yours hidden · <b>Show</b></button>`
+  cards.push(`<button class="pf-gc pf-gc--new" data-new><span>+</span>New index</button>`)
+  el.innerHTML = galHidden.local ? `<button class="pf-gal-folded" data-hide="local">${plural(saved.length, 'index', 'indexes')} of yours hidden · <b>Show</b></button>`
     : saved.length ? cards.join('')
-    : `<div class="pf-gal-empty">Portfolios you save appear here as cards, with what they returned. They stay on this device. Build one below and press <b>Save</b>.</div>`
+    : `<div class="pf-gal-empty">Indexes you save appear here as cards, with what they returned. They stay on this device. Build one below and press <b>Save</b>.</div>`
 }
 
 // Prices for every card, one coin at a time — the cards fill in as they arrive.
@@ -713,7 +713,7 @@ function renderComp() {
     <div class="pf-comp-body">
       <div class="pf-ring">
         <svg viewBox="0 0 ${SIZE} ${SIZE}">${arcs}</svg>
-        <div class="pf-ring-c"><b>${esc(S.name || 'Portfolio')}</b><span>${live.length} holding${live.length === 1 ? '' : 's'}</span>
+        <div class="pf-ring-c"><b>${esc(S.name || 'Index')}</b><span>${live.length} holding${live.length === 1 ? '' : 's'}</span>
           <span>${longS >= 0.999 ? '100% long' : longS <= 0.001 ? '100% short' : `${(longS * 100).toFixed(0)}% long · ${((1 - longS) * 100).toFixed(0)}% short`}</span></div>
       </div>
       <div class="pf-legend">${live.slice().sort((a, b) => b.s - a.s).map(i => `
@@ -860,10 +860,10 @@ const ALLOC_NOTE = {
   band: 'Checked every day; when one holding is outside its band, all are rebalanced.',
 }
 const ALLOC_DESC = {
-  hold: 'Buys the weights on day one and never trades again. Winners grow their share of the portfolio and losers shrink, so after a while the mix is not the one you set. The cheapest strategy: one set of fees, ever.',
+  hold: 'Buys the weights on day one and never trades again. Winners grow their share of the index and losers shrink, so after a while the mix is not the one you set. The cheapest strategy: one set of fees, ever.',
   monthly: 'Once a month, sells what has grown past its weight and buys what has fallen below it, so the mix stays the one you set. In a market that trends one way this sells the winner early; in one that swings back and forth it buys low and sells high.',
   weekly: 'The same as monthly, every week: the mix stays closer to your weights, at the cost of more trades and more fees.',
-  band: 'Leaves the portfolio alone until a holding drifts a set distance from its weight, then puts everything back. Trades only when it is needed, rather than on a calendar.',
+  band: 'Leaves the index alone until a holding drifts a set distance from its weight, then puts everything back. Trades only when it is needed, rather than on a calendar.',
   dca: 'Spreads the same capital over several buys instead of investing it all on day one — on a schedule, each time the price drops a set amount, or whichever comes first. Until it is fully invested part of the money sits in cash, which helps in a falling market and costs in a rising one. Buying on drops buys cheaper, but if the price only climbs it may never invest it all.',
   invvol: 'Sizes each holding by how much it swings: a coin twice as volatile gets half the share, so each one moves the basket about equally and no single wild coin dominates it. Your weights still count — they are adjusted, not replaced. Re-sized once a month.',
   momentum: 'Each week it ranks the holdings by their return over the window and holds only the best few, at their weights; the rest sits in cash. Anything that fell is never held, so in a market where everything falls it holds nothing. It rides what is working and drops what is not, and pays for it when leaders change quickly.',
@@ -1356,7 +1356,7 @@ document.addEventListener('click', e => { if (!e.target.closest('.pf-add')) sug.
 // Saving and sharing.
 const localSave = () => {
   const saved = store.get(SAVED_KEY, [])
-  const name = (S.name || 'Portfolio').trim()
+  const name = (S.name || 'Index').trim()
   const entry = { name, desc: (S.desc ?? '').trim(), items: S.items.map(i => ({ ...i })), at: Date.now() }
   const k = saved.findIndex(p => p.name === name)
   if (k >= 0) saved[k] = entry; else saved.unshift(entry)
@@ -1401,7 +1401,7 @@ $('pfShare').addEventListener('click', async () => {
   history.replaceState(null, '', '#p=' + encodeShare())
   try { await navigator.clipboard.writeText(url); flash($('pfShare'), 'Link copied') } catch { flash($('pfShare'), 'Link in the address bar') }
 })
-$('pfNew').addEventListener('click', () => { S.items = []; S.name = 'My portfolio'; S.desc = ''; S.weighting = 'equal'; S.featuredId = null; history.replaceState(null, '', location.pathname); changed() })
+$('pfNew').addEventListener('click', () => { S.items = []; S.name = 'My index'; S.desc = ''; S.weighting = 'equal'; S.featuredId = null; history.replaceState(null, '', location.pathname); changed() })
 
 const openPortfolio = (p, featuredId = null) => {
   S.name = p.name; S.desc = p.desc ?? ''; S.items = p.items.map(i => ({ ...i })); S.weighting = 'custom'; S.featuredId = featuredId
@@ -1555,8 +1555,8 @@ function renderMode() {
   // (then Save is "Update featured").
   $('pfPublish').hidden = !(dev && !S.featuredId)
   const base = S.featuredId
-    ? (dev ? 'Featured portfolio. <b>Update featured</b> publishes your changes to everyone.'
-           : 'Featured portfolio. Change anything and test it: nothing here changes it for anyone else. <b>Save a copy</b> keeps your version on this device.')
+    ? (dev ? 'Featured index. <b>Update featured</b> publishes your changes to everyone.'
+           : 'Featured index. Change anything and test it: nothing here changes it for anyone else. <b>Save a copy</b> keeps your version on this device.')
     : ''
   el.innerHTML = [base, noteMsg ? esc(noteMsg) : ''].filter(Boolean).join(' · ')
   el.hidden = !el.innerHTML

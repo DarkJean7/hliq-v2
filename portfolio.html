@@ -8,9 +8,9 @@
        Prices come straight from Hyperliquid in the visitor's browser (src/portfolio.js); the
        arithmetic is src/pfbacktest.js, and the trading strategies are the app's own Trade
        Simulator engine (src/backtest.js). -->
-  <title>Insolvent — Portfolio backtester</title>
-  <meta name="description" content="Build a portfolio from any Hyperliquid perp, HIP-3 market or spot token and test it on real price history: buy and hold, rebalancing, DCA, trend filters and the Trade Simulator's strategies."/>
-  <meta property="og:title" content="Portfolio backtester — Insolvent"/>
+  <title>Insolvent — Index backtester</title>
+  <meta name="description" content="Build an index from any Hyperliquid perp, HIP-3 market or spot token and test it on real price history: buy and hold, rebalancing, DCA, trend filters and the Trade Simulator's strategies."/>
+  <meta property="og:title" content="Index backtester — Insolvent"/>
   <meta property="og:description" content="Build a basket of Hyperliquid assets and see how it would have done, strategy by strategy."/>
   <meta property="og:image" content="/pwa-512x512.png?v=7"/>
   <meta name="theme-color" content="#0a0c10"/>
@@ -34,7 +34,7 @@
     <nav class="ln-links" id="lnLinks">
       <a href="/?home#features">Features</a>
       <a href="/markets">Markets</a>
-      <a href="/portfolios" class="is-active" aria-current="page">Portfolios</a>
+      <a href="/portfolios" class="is-active" aria-current="page">Indexes</a>
       <a href="/?home#bots">Bots</a>
       <a href="/?home#security">Security</a>
       <a href="/?home#contact">Contact</a>
@@ -47,7 +47,7 @@
 <main class="mk pf">
   <section class="ln-wrap mk-head">
     <div>
-      <h1 class="ln-h2 mk-title"><span class="ln-prompt">&gt;</span> portfolios</h1>
+      <h1 class="ln-h2 mk-title"><span class="ln-prompt">&gt;</span> indexes</h1>
       <p class="mk-sub">Build a basket from any Hyperliquid asset, then see how it would have done: held, rebalanced, bought weekly, or traded with the Simulator's strategies.</p>
     </div>
     <div class="mk-status" id="pfStatus"><span class="ln-dot"></span> <span id="pfStatusText">loading markets…</span></div>
@@ -56,11 +56,11 @@
   <!-- ── saved portfolios: one card each, its return over the chosen timeframe ── -->
   <section class="ln-wrap pf-gallery" id="pfGallerySec">
     <div class="pf-gal-head">
-      <h2 class="pf-gal-title">Portfolios</h2>
+      <h2 class="pf-gal-title">Indexes</h2>
       <div class="pf-gal-tools">
         <!-- One setting for the whole page: every card, the test and the asset rows. -->
         <div class="pf-gal-src"><span>Price data</span><div class="mk-seg pf-seg" id="pfSrc"><button data-src="hl" title="Hyperliquid's own daily closes: what you could have traded here">Hyperliquid</button><button data-src="tv" title="Each asset's real exchange price — Nasdaq, NYSE, KRX, NYMEX, FX — the prices TradingView charts, from Yahoo Finance. Markets without a verified symbol use Hyperliquid.">TradingView</button><button data-src="mixed" title="Hyperliquid from each listing; before it, exchange prices for TradFi and CoinGecko for crypto">Mixed</button></div></div>
-        <label class="pf-gal-sort"><span>Sort</span><select id="pfGalSort" aria-label="Sort portfolios"></select></label>
+        <label class="pf-gal-sort"><span>Sort</span><select id="pfGalSort" aria-label="Sort indexes"></select></label>
         <span class="pf-gal-note">Buy &amp; hold return</span>
         <div class="mk-seg pf-seg" id="pfGalTf">
           <button data-g="30">30D</button><button data-g="90">90D</button><button data-g="182">6M</button><button data-g="365">1Y</button><button data-g="730">2Y</button><button data-g="max">Max</button>
@@ -68,12 +68,12 @@
       </div>
     </div>
     <div id="pfLiveSec" hidden>
-      <div class="pf-gal-sub"><b>Live portfolios</b><span>Running now, yours and everyone's public ones — press one to see how it is doing</span></div>
+      <div class="pf-gal-sub"><b>Live indexes</b><span>Running now, yours and everyone's public ones — press one to see how it is doing</span></div>
       <div class="pf-gal pf-live" id="pfLive" data-dragscroll></div>
     </div>
     <div class="pf-gal-sub"><b>Featured</b><span id="pfDevNote"></span><button class="pf-gal-hide" id="pfHideFeatured" data-hide="featured" aria-controls="pfFeatured"></button></div>
     <div class="pf-gal" id="pfFeatured" data-dragscroll></div>
-    <div class="pf-gal-sub"><b>Your portfolios</b><span>Saved on this device only</span><button class="pf-gal-hide" id="pfHideLocal" data-hide="local" aria-controls="pfGallery"></button></div>
+    <div class="pf-gal-sub"><b>Your indexes</b><span>Saved on this device only</span><button class="pf-gal-hide" id="pfHideLocal" data-hide="local" aria-controls="pfGallery"></button></div>
     <div class="pf-gal" id="pfGallery" data-dragscroll></div>
   </section>
 
@@ -81,17 +81,17 @@
     <!-- ── the builder ── -->
     <div class="pf-card pf-build">
       <div class="pf-name-row">
-        <input id="pfName" class="pf-name" maxlength="40" spellcheck="false" aria-label="Portfolio name">
+        <input id="pfName" class="pf-name" maxlength="40" spellcheck="false" aria-label="Index name">
         <div class="pf-actions">
-          <button id="pfTrade" class="pf-btn pf-btn--live" title="Run this portfolio with a bot on your Hyperliquid account">Trade live</button>
+          <button id="pfTrade" class="pf-btn pf-btn--live" title="Run this index with a bot on your Hyperliquid account">Trade live</button>
           <button id="pfSave" class="pf-btn">Save</button>
           <button id="pfShare" class="pf-btn">Share link</button>
-          <button id="pfPublish" class="pf-btn pf-btn--ghost" hidden title="Show this portfolio to everyone, under Featured">Publish</button>
+          <button id="pfPublish" class="pf-btn pf-btn--ghost" hidden title="Show this index to everyone, under Featured">Publish</button>
           <button id="pfNew" class="pf-btn pf-btn--ghost">New</button>
         </div>
       </div>
       <p class="pf-mode" id="pfMode" hidden></p>
-      <textarea id="pfDesc" class="pf-desc" maxlength="280" rows="2" spellcheck="true" placeholder="Add a description: what this portfolio is for, why these weights…" aria-label="Portfolio description"></textarea>
+      <textarea id="pfDesc" class="pf-desc" maxlength="280" rows="2" spellcheck="true" placeholder="Add a description: what this index is for, why these weights…" aria-label="Index description"></textarea>
 
       <div class="pf-lbl">Start from a sector <small>the 8 most traded in it</small></div>
       <div class="pf-secs" id="pfSectors"></div>

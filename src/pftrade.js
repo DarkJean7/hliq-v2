@@ -237,7 +237,7 @@ export function initTrade(get) {
   const stale = () => !plan?.sig || plan.sig !== sigOf(args(false))
   function refuseStale() {
     plan = null; renderPlan()
-    msg('The portfolio’s settings changed since this preview (leverage, holdings or strategy settings). Preview again to see what will be bought.', true)
+    msg('The index’s settings changed since this preview (leverage, holdings or strategy settings). Preview again to see what will be bought.', true)
   }
 
   function renderPlan() {

@@ -501,6 +501,8 @@ const agentRunner = createAgentRunner({
   readings: () => latestReadings(olLoad().entries, 24),
   fastReadings: () => latestReadings(olLoad().entries, 1),
   oracleDir: join(__dirname, 'data', 'oracle'),
+  // The featured index a bot trades (src/indexbot.js), read live: null when it cannot be found.
+  indexOf: (name) => pfRead().find(p => p.name === name)?.items ?? null,
 })
 setInterval(() => { agentRunner.tick() }, 60_000).unref?.()
 

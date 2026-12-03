@@ -89,6 +89,7 @@ export const ES_DICT = {
   'Strats': 'Estrategias',
   'Strategies': 'Estrategias',
   'Index Bots': 'Bots de índice',
+  'Allocation/Exposure/What Moved': 'Asignación/Exposición/Qué movió',
   'Watch': 'Seguimiento',
   'Oracle': 'Oráculo',
   'Trade': 'Operar',
