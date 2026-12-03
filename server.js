@@ -13,7 +13,7 @@
 
 import { createServer }                                       from 'node:http'
 import { spawn }                                              from 'node:child_process'
-import { existsSync, mkdirSync, appendFileSync, readFileSync, readdirSync, writeFileSync, chmodSync, unlinkSync, statSync, renameSync } from 'node:fs'
+import { existsSync, mkdirSync, appendFileSync, readFileSync, readdirSync, readlinkSync, writeFileSync, chmodSync, unlinkSync, statSync, renameSync } from 'node:fs'
 import { publicRun, visibilityDefault } from './src/pflivepub.js'
 import { createBudget, weightOf as hlWeightOf, HL_BUDGET } from './src/hlbudget.js'
 import { join, dirname }                                      from 'node:path'
@@ -391,7 +391,10 @@ const PAPER_TYPES = new Set(['portfolio', 'grid', 'dca', 'trend', 'volbreak', 'c
 // A paper bot is node --import the preload, so the paper exchange is in front of its SDK
 // before its first line runs. Read from its own arguments, so a resume or restart — which
 // re-sends them — starts it the same way.
-const nodeArgs = (args) => ((args ?? []).includes('--paper') ? ['--import', './strategies/_paperpreload.js'] : [])
+// Every child also gets _orphanguard.js, which stops a bot whose parent has gone. Applied here
+// rather than in each strategy so a new one cannot be added without it.
+const nodeArgs = (args) => ['--import', './strategies/_orphanguard.js',
+  ...((args ?? []).includes('--paper') ? ['--import', './strategies/_paperpreload.js'] : [])]
 const PAPER_BOTS_MAX = 40
 
 /** A strategy run with --plan: what it WOULD do, from its own arithmetic. → its __PLAN__ answer. */
@@ -586,10 +589,61 @@ async function resumeBots() {
   console.log('  Resume complete.')
 }
 
-// Shutdown: mark so child 'exit' handlers KEEP the registry (for auto-resume),
-// then let the children die with the parent.
+// Shutdown: mark so child 'exit' handlers KEEP the registry (for auto-resume), then STOP the
+// children before going.
+//
+// This used to say "let the children die with the parent", which is only true when the signal
+// reaches the whole process group. pm2 signals the parent alone, so every restart left the
+// running bots alive and re-parented while `procs` — the only record of them — died with this
+// process: still trading, invisible to getStatus, and beyond stopStrategy, which can only kill
+// what is in that map. strategies/_orphanguard.js is the other half, for the times no handler
+// here gets to run at all (SIGKILL, an OOM kill, a crash).
 for (const sig of ['SIGTERM', 'SIGINT']) {
-  process.on(sig, () => { shuttingDown = true; setTimeout(() => process.exit(0), 300) })
+  process.on(sig, () => {
+    shuttingDown = true
+    const live = Object.values(procs)
+    if (live.length) console.log(`  Stopping ${live.length} running bot(s) before shutdown…`)
+    for (const p of live) { try { p.proc.kill('SIGTERM') } catch (e) { console.error('  ✗ could not stop a bot:', e.message) } }
+    setTimeout(() => process.exit(0), 300)
+  })
+}
+
+/**
+ * Bots left over from a parent that did not take them with it, stopped before any are resumed.
+ *
+ * The guard in strategies/_orphanguard.js stops a bot whose parent has gone, so nothing started
+ * from here should ever reach this. It is for the ones that predate the guard, and for a child
+ * that somehow started without it. Runs at boot, where `procs` is still empty — so every
+ * strategy of THIS deployment that is already running is by definition unsupervised.
+ *
+ * Matched on the working directory, read from /proc, not on the command line: strategies are
+ * spawned with a relative script path, so a second checkout of this app on the same box would
+ * otherwise look identical. Two servers sharing one directory would still collide, but that is
+ * one deployment running twice, which is its own problem.
+ *
+ * Linux only, and silently nothing anywhere else — this is a safety net, not a dependency.
+ */
+function sweepOrphanBots() {
+  let pids
+  try { pids = readdirSync('/proc').filter(x => /^[0-9]+$/.test(x)) } catch { return 0 }
+  let killed = 0
+  for (const pid of pids) {
+    if (Number(pid) === process.pid) continue
+    let cwd, parts
+    try { cwd = readlinkSync(`/proc/${pid}/cwd`) } catch { continue }       // gone, or not ours to read
+    if (cwd !== __dirname) continue
+    try { parts = readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0').filter(Boolean) } catch { continue }
+    // A strategy of ours, and not this server: the script argument is what tells them apart.
+    if (!parts.some(a => /^(\.\/)?strategies\/[A-Za-z0-9_]+\.js$/.test(a))) continue
+    if (parts.includes('--plan')) continue                                  // a preview, it exits on its own
+    try {
+      process.kill(Number(pid), 'SIGTERM')
+      killed++
+      console.log(`  ✓ stopped orphaned bot pid ${pid}: ${parts.slice(1).join(' ').slice(0, 120)}`)
+    } catch (e) { console.error(`  ✗ could not stop orphaned pid ${pid} — ${e.message}`) }
+  }
+  if (killed) console.log(`  ${killed} orphaned bot(s) stopped. Any that should be running are resumed below.`)
+  return killed
 }
 
 // Drop --lower/--upper (and their values) from grid args so a restart re-derives the
@@ -3608,6 +3662,10 @@ server.listen(PORT, process.env.HLIQ_LISTEN_HOST || '127.0.0.1', () => {
   console.log(`  WALLET_KEY: ${process.env.WALLET_KEY ? '✓ set' : '✗ not set (bots use per-account keys)'}`)
   console.log(`  LB_PIN:     ${LB_PIN ? '✓ set' : '✗ not set (leaderboard overwrite disabled)'}`)
   console.log(`  ADMIN_TOKEN: ${ADMIN_TOKEN ? '✓ set (operator bypass enabled)' : '✗ not set (owner-only auth)'}`)
+  // Before anything is resumed: a bot still running from a previous parent would otherwise
+  // trade alongside the fresh copy started below, on the same account, with neither aware of
+  // the other.
+  try { sweepOrphanBots() } catch (e) { console.error('  ✗ orphan sweep failed:', e.message) }
   resumeBots()
   // Watch the treasury for subscription payments. First tick seeds the watermark, so
   // sends that predate this deploy are never credited to anyone.
