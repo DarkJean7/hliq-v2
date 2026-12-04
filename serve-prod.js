@@ -143,7 +143,7 @@ function macroRefresh() {
     const raw = await refreshMacro(macroRaw, getText)
     macroRaw = raw; macroBody = null
     try { writeAtomic(MACRO_FILE, JSON.stringify(raw)) } catch {}
-  })().finally(() => { try { if (readFileSync(MACRO_LOCK, 'utf8') === String(process.pid)) unlinkSync(MACRO_LOCK) } catch {} }).catch(e => console.warn('[macro-data] refresh failed:', e.message)).finally(() => { macroInflight = null })
+  })().finally(() => { macroInflight = null; try { if (readFileSync(MACRO_LOCK, 'utf8') === String(process.pid)) unlinkSync(MACRO_LOCK) } catch {} }).catch(e => console.warn('[macro-data] refresh failed:', e.message)).finally(() => { macroInflight = null })
   return macroInflight
 }
 // /lb-known (src/lbknown.js): the leaderboard's Popular board -- a curated list of publicly known
@@ -169,6 +169,11 @@ async function popInfo(body) {
   return r.json()
 }
 function popRefresh() {
+  // Cleared in the finally below. Without that this guard holds a SETTLED promise for the life
+  // of the process and every later call returns early: the round ran once at boot and never
+  // again, so the Popular board -- its rows, not only its chart -- froze at whatever it was when
+  // the server last restarted, and POP_TTL was dead code. Found as a Popular round 53 minutes old
+  // against a 3-minute TTL, which is simply how long that container had been up.
   if (popInflight) return popInflight
   popInflight = (async () => {
     popFromDisk()
@@ -197,7 +202,7 @@ function popRefresh() {
     for (const k of KNOWN) if (!series[k.addr] && prevSeries[k.addr]) series[k.addr] = prevSeries[k.addr]
     popData = { at: Date.now(), rows, series }; popBody = null
     try { writeAtomic(POP_FILE, JSON.stringify(popData)) } catch {}
-  })().finally(() => { try { if (readFileSync(POP_LOCK, 'utf8') === String(process.pid)) unlinkSync(POP_LOCK) } catch {} }).catch(e => console.warn('[lb-known] refresh failed:', e.message)).finally(() => { popInflight = null })
+  })().finally(() => { popInflight = null; try { if (readFileSync(POP_LOCK, 'utf8') === String(process.pid)) unlinkSync(POP_LOCK) } catch {} }).catch(e => console.warn('[lb-known] refresh failed:', e.message)).finally(() => { popInflight = null })
   return popInflight
 }
 // The Real board's performance lines (/lb-series?board=real): a round like Popular's, over the
@@ -218,6 +223,7 @@ function lbsFromDisk() {
 // them and keeps them in `hid`; a round started by anyone else keeps drawing them from that list.
 // `pub` is the public board at the last round, and all anyone without the PIN is ever sent.
 function lbsRefresh(pin = null, force = false) {
+  // Same as popRefresh: cleared in the finally, or this runs once per process. See the note there.
   if (lbsInflight) return lbsInflight
   lbsInflight = (async () => {
     lbsFromDisk()
@@ -245,7 +251,7 @@ function lbsRefresh(pin = null, force = false) {
     }
     lbsData = { at: Date.now(), series, pub, hid, pinned: !!pin || !!lbsData?.pinned }
     try { writeAtomic(LBS_FILE, JSON.stringify(lbsData)) } catch {}
-  })().finally(() => { try { if (readFileSync(LBS_LOCK, 'utf8') === String(process.pid)) unlinkSync(LBS_LOCK) } catch {} }).catch(e => console.warn('[lb-series] refresh failed:', e.message)).finally(() => { lbsInflight = null })
+  })().finally(() => { lbsInflight = null; try { if (readFileSync(LBS_LOCK, 'utf8') === String(process.pid)) unlinkSync(LBS_LOCK) } catch {} }).catch(e => console.warn('[lb-series] refresh failed:', e.message)).finally(() => { lbsInflight = null })
   return lbsInflight
 }
 
@@ -351,7 +357,7 @@ function cgRefresh() {
     if (pages.length < CG_PAGES / 2) throw new Error(`only ${pages.length} of ${CG_PAGES} pages`)
     cgData = { at: Date.now(), top: cgForHyperliquid(pages) }
     try { mkdirSync(dirname(CG_FILE), { recursive: true }); writeAtomic(CG_FILE, JSON.stringify(cgData)) } catch {}
-  })().finally(() => { try { if (readFileSync(CG_LOCK, 'utf8') === String(process.pid)) unlinkSync(CG_LOCK) } catch {} }).catch(e => console.warn('[markets-meta] CoinGecko refresh failed:', e.message)).finally(() => { cgInflight = null })
+  })().finally(() => { cgInflight = null; try { if (readFileSync(CG_LOCK, 'utf8') === String(process.pid)) unlinkSync(CG_LOCK) } catch {} }).catch(e => console.warn('[markets-meta] CoinGecko refresh failed:', e.message)).finally(() => { cgInflight = null })
   return cgInflight
 }
 // ── Stocks' reported revenue, from the SEC (src/secrev.js) ──────────────────────────────
