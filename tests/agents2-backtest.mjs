@@ -16,7 +16,11 @@ import { loadDaily, simulate, DAY } from './_agentsim.mjs'
 const arg = (k) => (process.argv.find(a => a.startsWith(`--${k}=`)) || '').split('=').slice(1).join('=') || null
 const file = arg('data')
 if (!file) { console.log('usage: node tests/agents2-backtest.mjs --data=daily.json'); process.exit(2) }
-const all = loadDaily(JSON.parse(fs.readFileSync(file, 'utf8')))
+const raw = JSON.parse(fs.readFileSync(file, 'utf8'))
+// Either shape: the flat {coin: rows} the ssh one-liner produced, or the {daily, h4} that
+// tests/agents2-fetch.mjs writes (h4 is what lets a simulation step inside the day).
+const all = loadDaily(raw.daily ?? raw)
+const h4 = raw.h4 ? loadDaily(raw.h4) : null
 const lastT = Math.max(...Object.values(all).map(c => c.at(-1)?.t ?? 0))
 const to = Math.floor(lastT / DAY) * DAY            // the last day with a candle (still forming: excluded)
 const PAIRS = ['momentum', 'dip', 'bull', 'bear', 'breakout']

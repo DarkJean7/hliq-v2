@@ -108,6 +108,61 @@ export function splitAdjusted(coin, candles) {
 const ageOf = (ctx, h) => ctx.now - (h.openedAt ?? ctx.now)
 const mainDex = (coin) => !String(coin).includes(':')
 
+/**
+ * Profit-taking for the candle bots. Scales a winner out in steps and pulls its stop up behind
+ * each one, instead of holding the whole position until the trend breaks.
+ *
+ * Why: these bots had no target at all. A trade's profit only became real when the trend broke,
+ * which is always some distance back from the best price it saw — Bear 2.0 reached about +30%
+ * on the account and ended the year at +3%, having given all of it back, and that is the normal
+ * outcome of the design rather than bad luck. Dip buyer 2.0 is the control: it is the one candle
+ * bot that already took profit (tpPct: 10) and it is the one with a small drawdown.
+ *
+ * `at` is measured as a share of the ACCOUNT, not as a price move, so one step means the same
+ * thing to a 1× bot and a 2× one. It is measured on the size the trade OPENED at (sz0): after a
+ * trim the rest is smaller, and a step measured on what is left would need a bigger move each
+ * time. Both of those follow src/oracle3.js scaleOut, which is the same idea on the Oracle bots
+ * and the reason the fields this reads (entryPx, mark, sz0, bestPx, tier) are already on every
+ * held position — src/agentrunner.js reconcile() fills them in for every agent, so nothing in the
+ * runner had to change for this.
+ *
+ * `lock` pulls the stop to entry + lock × (best price seen − entry): break-even at the first
+ * step, then a share of the move. The runner only ever tightens a stop, so this can never loosen
+ * the chandelier trail that is already there — keepOnTrend takes whichever of the two is nearer.
+ *
+ * Returns { trim, stopPx } or null. The steps are tuned in tests/agents2-sweep.mjs, not by eye.
+ */
+export const TREND_TP = {
+  steps: [{ at: 0.06, frac: 0.25, lock: 0 }, { at: 0.14, frac: 0.25, lock: 0.45 }, { at: 0.26, frac: 0.25, lock: 0.6 }],
+}
+export function takeProfit(h, eq, P = TREND_TP) {
+  if (!(eq > 0) || !(h?.entryPx > 0) || !(h?.mark > 0)) return null
+  const long = h.side === 'long', dir = long ? 1 : -1
+  const sz0 = Math.abs(h.sz0 ?? h.szi ?? 0)
+  if (!(sz0 > 0)) return null
+  const share = dir * (h.mark - h.entryPx) * sz0 / eq
+  const tier = h.tier ?? 0
+  const out = {}
+  const next = P.steps[tier]
+  if (next && share >= next.at) {
+    out.trim = { frac: next.frac, tier: tier + 1, why: `+${(share * 100).toFixed(1)}% of the account: ${Math.round(next.frac * 100)}% off` }
+  }
+  const done = out.trim ? out.trim.tier : tier
+  if (done > 0) {
+    const bestPx = h.bestPx > 0 ? (long ? Math.max(h.bestPx, h.mark) : Math.min(h.bestPx, h.mark)) : h.mark
+    const px = h.entryPx + P.steps[done - 1].lock * (bestPx - h.entryPx)
+    if (long ? px < h.mark : px > h.mark) out.stopPx = px
+  }
+  return Object.keys(out).length ? out : null
+}
+
+/** The nearer of two stops: a stop may only ever tighten (src/agentrunner.js). */
+function tighter(side, a, b) {
+  if (!(a > 0)) return b > 0 ? b : undefined
+  if (!(b > 0)) return a
+  return side === 'long' ? Math.max(a, b) : Math.min(a, b)
+}
+
 /** Trend bots: kept while the close is on the trend's side of its n-day average, trailed by a chandelier. */
 function keepOnTrend(ctx, side, n, k = 3) {
   const keep = []
@@ -116,7 +171,10 @@ function keepOnTrend(ctx, side, n, k = 3) {
     const d = ctx.daily?.[h.coin], ma = smaOf(d, n), last = d?.at(-1)?.c
     if (ma == null || !(last > 0)) { keep.push({ coin: h.coin, side: h.side, why: 'no candles: kept' }); continue }
     if (h.side === 'long' ? last > ma : last < ma) {
-      keep.push({ coin: h.coin, side: h.side, stopPx: chandelier(d, h.side, h.openedAt, k) ?? undefined, why: `${h.side === 'long' ? 'above' : 'below'} its ${n}-day average, stop trailing` })
+      const tp = takeProfit(h, ctx.equity)
+      const stopPx = tighter(h.side, chandelier(d, h.side, h.openedAt, k), tp?.stopPx)
+      keep.push({ coin: h.coin, side: h.side, stopPx, ...(tp?.trim ? { trim: tp.trim } : {}),
+        why: `${h.side === 'long' ? 'above' : 'below'} its ${n}-day average, stop trailing${tp?.trim ? `; ${tp.trim.why}` : ''}` })
     }
   }
   return keep
@@ -149,9 +207,14 @@ export const AGENTS_V2 = [
     },
   },
   {
+    // Stays DAILY on purpose. Checking hourly was measured and it loses: +144% → +62% over the
+    // year, +274% → +159% over six months (tests/agents2-sweep.mjs). It ranks the whole universe
+    // and rotates into the best few, so looking more often mostly means swapping a winner for
+    // whatever is briefly ahead of it — the trade count rises by 40% and the profit factor falls.
+    // It does take profit, which is where its drawdown improvement comes from.
     id: 'momentum2', v2: 'momentum', name: 'Momentum 2.0', color: '#7c3aed', lev: 2, max: 4, every: 24 * HOUR, coolStop: 3 * DAY, uses: ['daily'],
-    blurb: ['Momentum, fixed: ranks 30-day trends by their size against the coin\'s own volatility, skips coins already down 50%+ (or up 100%+), and needs the price on the trend\'s side of its 20-day average. Stop 2.5 ATR, then a trailing stop 3 ATR off the best price. 2×.',
-            'Momentum, corregido: ordena las tendencias de 30 días por su tamaño frente a la volatilidad de la moneda, descarta las que ya cayeron 50%+ (o subieron 100%+), y exige el precio del lado de la tendencia respecto a su media de 20 días. Stop 2,5 ATR, luego stop móvil a 3 ATR del mejor precio. 2×.'],
+    blurb: ['Momentum, fixed: ranks 30-day trends by their size against the coin\'s own volatility, skips coins already down 50%+ (or up 100%+), and needs the price on the trend\'s side of its 20-day average. Stop 2.5 ATR, then a trailing stop 3 ATR off the best price. A winner is scaled out in thirds as it grows, and the stop moves to break-even at the first step. Decides once a day. 2×.',
+            'Momentum, corregido: toma ganancias por tramos y mueve el stop a punto de equilibrio en el primer tramo; decide una vez al día. Ordena las tendencias de 30 días por su tamaño frente a la volatilidad de la moneda, descarta las que ya cayeron 50%+ (o subieron 100%+), y exige el precio del lado de la tendencia respecto a su media de 20 días. Stop 2,5 ATR, luego stop móvil a 3 ATR del mejor precio. 2×.'],
     decide(ctx) {
       const uni = universeOf(ctx)
       if (!enough(ctx, uni)) return null
@@ -167,9 +230,9 @@ export const AGENTS_V2 = [
     },
   },
   {
-    id: 'dip2', v2: 'dip', name: 'Dip buyer 2.0', color: '#0891b2', lev: 1, max: 3, every: 24 * HOUR, coolStop: 7 * DAY, uses: ['daily'],
-    blurb: ['Dip buyer, fixed: buys a 7-day drop of 12%+ only in a coin still up over 60 days, and only after a green day. Take-profit at +10%; out when the week turns positive or after 7 days. Stop 2.5 ATR, and a stopped coin waits 7 days. 1×.',
-            'Comprador de caídas, corregido: compra una caída de 7 días de 12%+ solo en una moneda que sigue subiendo en 60 días, y solo tras un día verde. Toma de ganancias en +10%; sale cuando la semana vuelve a positivo o a los 7 días. Stop 2,5 ATR, y una moneda con stop espera 7 días. 1×.'],
+    id: 'dip2', v2: 'dip', name: 'Dip buyer 2.0', color: '#0891b2', lev: 1, max: 3, every: HOUR, coolStop: 7 * DAY, uses: ['daily'],
+    blurb: ['Dip buyer, fixed: buys a 7-day drop of 12%+ only in a coin still up over 60 days, and only after a green day. Checks hourly, so it catches the dip and the recovery on the day they happen. Take-profit at +10%; out when the week turns positive or after 7 days. Stop 2.5 ATR, and a stopped coin waits 7 days. 1×.',
+            'Comprador de caídas, corregido: compra una caída de 7 días de 12%+ solo en una moneda que sigue subiendo en 60 días, y solo tras un día verde. Revisa cada hora. Toma de ganancias en +10%; sale cuando la semana vuelve a positivo o a los 7 días. Stop 2,5 ATR, y una moneda con stop espera 7 días. 1×.'],
     decide(ctx) {
       const uni = universeOf(ctx)
       if (!enough(ctx, uni)) return null
@@ -233,9 +296,9 @@ export const AGENTS_V2 = [
     },
   },
   {
-    id: 'bull2', v2: 'bull', name: 'Bull 2.0', color: '#65a30d', lev: 2, max: 3, every: 24 * HOUR, coolStop: 3 * DAY, uses: ['daily'],
-    blurb: ['Bull, fixed: long only, the coins beating BTC this week while above their 20-day average and in an uptrend (20-day over 50-day) — so it trades in any market. Stop 2.5 ATR, then trailing 3 ATR off the high. 2×.',
-            'Bull, corregido: solo largo, las monedas que superan a BTC esta semana estando sobre su media de 20 días y en tendencia alcista (20 días sobre 50) — así opera en cualquier mercado. Stop 2,5 ATR, luego móvil a 3 ATR del máximo. 2×.'],
+    id: 'bull2', v2: 'bull', name: 'Bull 2.0', color: '#65a30d', lev: 2, max: 3, every: HOUR, coolStop: 3 * DAY, uses: ['daily'],
+    blurb: ['Bull, fixed: long only, the coins beating BTC this week while above their 20-day average and in an uptrend (20-day over 50-day) — so it trades in any market. Checks hourly. Stop 2.5 ATR, then trailing 3 ATR off the high, and a winner is scaled out in thirds as it grows — the stop moves to break-even at the first step, so a trade that ran cannot go back to nothing. 2×.',
+            'Bull, corregido: revisa cada hora y toma ganancias por tramos, moviendo el stop a punto de equilibrio en el primero. Solo largo, las monedas que superan a BTC esta semana estando sobre su media de 20 días y en tendencia alcista (20 días sobre 50) — así opera en cualquier mercado. Stop 2,5 ATR, luego móvil a 3 ATR del máximo. 2×.'],
     decide(ctx) {
       const uni = universeOf(ctx)
       if (!enough(ctx, uni)) return null
@@ -249,9 +312,9 @@ export const AGENTS_V2 = [
     },
   },
   {
-    id: 'bear2', v2: 'bear', name: 'Bear 2.0', color: '#4f46e5', lev: 2, max: 3, every: 24 * HOUR, coolStop: 3 * DAY, uses: ['daily'],
-    blurb: ['Bear, fixed: short only, but it shorts the BOUNCE inside a downtrend — a coin down 10%+ over 30 days, 20-day average under the 50-day, that has rallied back to its 10-day average — not the crash itself. Stop 2.5 ATR, then trailing 3 ATR off the low. 2×.',
-            'Bear, corregido: solo corto, pero vende el REBOTE dentro de una tendencia bajista — una moneda que cae 10%+ en 30 días, con la media de 20 bajo la de 50, que ha rebotado hasta su media de 10 días — no la caída en sí. Stop 2,5 ATR, luego móvil a 3 ATR del mínimo. 2×.'],
+    id: 'bear2', v2: 'bear', name: 'Bear 2.0', color: '#4f46e5', lev: 2, max: 3, every: HOUR, coolStop: 3 * DAY, uses: ['daily'],
+    blurb: ['Bear, fixed: short only, but it shorts the BOUNCE inside a downtrend — a coin down 10%+ over 30 days, 20-day average under the 50-day, that has rallied back to its 10-day average — not the crash itself. Checks hourly rather than once a day, so a trend that breaks at noon is not held until midnight. Stop 2.5 ATR, then trailing 3 ATR off the low, and a winner is scaled out in thirds as it grows — the stop moves to break-even at the first step. 2×.',
+            'Bear, corregido: revisa cada hora y toma ganancias por tramos, moviendo el stop a punto de equilibrio en el primero. Solo corto, pero vende el REBOTE dentro de una tendencia bajista — una moneda que cae 10%+ en 30 días, con la media de 20 bajo la de 50, que ha rebotado hasta su media de 10 días — no la caída en sí. Stop 2,5 ATR, luego móvil a 3 ATR del mínimo. 2×.'],
     decide(ctx) {
       const uni = universeOf(ctx)
       if (!enough(ctx, uni)) return null
@@ -264,6 +327,11 @@ export const AGENTS_V2 = [
     },
   },
   {
+    // Stays DAILY on purpose, and it is the clearest case of the three: its rule is a CLOSE past
+    // the 10-day high or low. Run hourly, "a close past the high" quietly becomes "any hour that
+    // pokes past it", which is a much weaker signal and a different bot — measured at +99% → +3%
+    // over the year, +42% → −8% over six months, with stops up by a third (tests/agents2-sweep.mjs).
+    // A cadence is part of a rule here, not just how often the rule is evaluated.
     id: 'breakout2', v2: 'breakout', name: 'Breakout 2.0', color: '#0d9488', lev: 1, max: 3, every: 24 * HOUR, coolStop: 3 * DAY, uses: ['daily'],
     blurb: ['Breakout, fixed: a close past the 10-day high or low on 1.5× the usual volume. Stop 2 ATR, then trailing at the opposite 10-day extreme; out after 15 days. 1×.',
             'Breakout, corregido: un cierre más allá del máximo o mínimo de 10 días con 1,5× el volumen habitual. Stop 2 ATR, luego móvil en el extremo opuesto de 10 días; sale a los 15 días. 1×.'],
