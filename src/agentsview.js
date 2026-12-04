@@ -8,6 +8,7 @@
  * colour. HODL BTC is the benchmark: grey, and every other row says how far it is from it.
  */
 import './agents.css'
+import { pctAxis } from './agentaxis.js'
 import { valueAt } from './agents.js'
 import { maxRunupPct } from './runup.js'
 import { agentName } from './paperboard.js'
@@ -54,13 +55,19 @@ function chartHtml(agents, width = 640, height = 220) {
   const pts = series.flatMap(s => s.c)
   if (pts.length < 2) return `<div class="ag-chart-empty">${T('The chart fills in as the bots trade — one point an hour.', 'El gráfico se llena a medida que operan — un punto por hora.')}</div>`
   const t0 = Math.min(...pts.map(p => p[0])), t1 = Math.max(...pts.map(p => p[0]))
-  let lo = Math.min(0, ...pts.map(p => p[1])), hi = Math.max(0, ...pts.map(p => p[1]))
-  const pad = Math.max(0.5, (hi - lo) * 0.08); lo -= pad; hi += pad
+  // A FIXED percentage scale. The top and bottom of the chart are SNAPPED out to whole
+  // gridlines instead of being the data plus 8%, which is what made this restless: an edge that
+  // followed the data meant every refresh rescaled the whole plot slightly, so the lines crept
+  // even when nothing had happened, and the end labels came and went.
+  //
+  // Snapped, the gridlines are round numbers that stay put. A bot at +41% gives a top of +50%,
+  // and it stays +50% while the bot runs from 41% to 49% — the line climbs the chart instead of
+  // the chart sliding under the line. Pass 50% and a +60% line is ADDED above the ones already
+  // there; none of the existing ones move. The step is still chosen from the range, so the
+  // expanded chart (taller) gets more lines than the inline one.
+  const { lo, hi, ticks } = pctAxis(pts, H)
   const x = (t) => L + (t1 > t0 ? (t - t0) / (t1 - t0) : 1) * (W - L - R)
   const y = (v) => Tp + (hi - v) / (hi - lo) * (H - Tp - B)
-  const step = niceStep((hi - lo) / Math.max(4, Math.round(H / 60)))   // more lines on the taller, expanded chart
-  const ticks = []
-  for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) ticks.push(+v.toFixed(6))
   const grid = ticks.map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" class="${v === 0 ? 'ag-zero' : 'ag-grid'}"/><text x="${L - 6}" y="${(y(v) + 3.5).toFixed(1)}" class="ag-ax" text-anchor="end">${v > 0 ? '+' : ''}${+v.toFixed(2)}%</text>`).join('')
   const xl = `<text x="${L}" y="${H - 6}" class="ag-ax">${esc(dday(t0))}</text><text x="${W - R}" y="${H - 6}" class="ag-ax" text-anchor="end">${esc(dday(t1))}</text>`
   // HODL first so the bots draw over it, and the one picked last of all, on top.
@@ -80,11 +87,6 @@ function chartHtml(agents, width = 640, height = 220) {
     <svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(T('Return since start, per bot', 'Rentabilidad desde el inicio, por bot'))}">${grid}${xl}${lines}<line class="ag-cross" x1="0" x2="0" y1="${Tp}" y2="${H - B}" style="display:none"/></svg>
     <div class="ag-tip" style="display:none"></div>
   </div>`
-}
-function niceStep(raw) {
-  const p = 10 ** Math.floor(Math.log10(Math.max(raw, 1e-6)))
-  const n = raw / p
-  return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * p
 }
 
 // Size in tokens: 4.84M HMSTR, 1,234.5 HYPE, 0.0123 BTC. The exact figure is in the tooltip.
@@ -156,6 +158,19 @@ function cardHtml(a, hodl, rank) {
       <span class="ag-ret ${cls(a.ret)}">${sgnPct(a.ret)}</span>
       <span class="ag-chev">${isOpen ? '▴' : '▾'}</span>
     </button>
+    ${(() => {
+      // "add like a button that when pressed it highlights the chosen bot performance (this
+      // feature exist already but not the button for more easy access)". The picking was only on
+      // the chart itself — a legend pill or the 2px line — which means scrolling back up to the
+      // chart and hitting the right one. Same state, same handler: it is a [data-ag-focus] like
+      // the legend, so nothing new had to be taught to the click handler.
+      //
+      // A SIBLING of .ag-head, not inside it: .ag-head is itself a <button>, and a button inside
+      // a button is invalid and does not reliably receive the click.
+      const lit = focus === a.id
+      return `<div class="ag-actions"><button type="button" class="ag-pick${lit ? ' on' : ''}" data-ag-focus="${esc(a.id)}" data-ag-pick aria-pressed="${lit}">`
+        + `<i style="background:${a.color}"></i>${lit ? T('Highlighted', 'Destacado') : T('Highlight on chart', 'Destacar en el gráfico')}</button></div>`
+    })()}
     <div class="ag-stats">
       ${kv(T('Equity', 'Capital'), usd(a.equity))}
       ${kv(T('Unrealized PnL', 'PnL no realizado'), sgnUsd(upnl), cls(upnl))}
@@ -326,7 +341,16 @@ function wire(ov) {
       const sc = e.target.closest('[data-ag-sec]')
       if (sc) { const k = sc.dataset.agSec; secOpen.has(k) ? secOpen.delete(k) : secOpen.add(k); paint(); return }
       const f = e.target.closest('[data-ag-focus]')
-      if (f) { const id = f.dataset.agFocus; focus = focus === id ? null : id; paint() }
+      if (f) {
+        const id = f.dataset.agFocus
+        focus = focus === id ? null : id
+        paint()
+        // Pressed from a standings card, the chart is usually scrolled off the top: highlighting
+        // a line nobody can see is not the feature that was asked for. Only when switching one
+        // ON, and only from a card — the legend and the lines are already at the chart. 'nearest'
+        // so a chart that is on screen already does not jump.
+        if (focus && f.hasAttribute('data-ag-pick')) ov.querySelector('.ag-chart')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+      }
       if (e.target.closest('[data-rk-save]')) saveRekt(e.target.closest('[data-rk-form]'))
       const fl = e.target.closest('[data-ag-follow]')
       if (fl) follow(fl.dataset.agFollow)

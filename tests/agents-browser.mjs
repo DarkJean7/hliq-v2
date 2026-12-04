@@ -22,6 +22,25 @@ const t = (n, got, want) => {
   ok ? pass++ : fail++
   console.log(`  ${ok ? 'PASS' : 'FAIL'} ${n}${ok ? '' : ` → ${JSON.stringify(got)} (wanted ${JSON.stringify(want)})`}`)
 }
+/**
+ * Wait until the chart has stopped moving.
+ *
+ * Pressing a bot's highlight button scrolls the chart into view, smoothly, and Playwright will
+ * not click an element that is still travelling -- it retries for 30s and then times out. Waiting
+ * on the rectangle rather than on a fixed sleep: how long a smooth scroll takes is the browser's
+ * business, not ours, and a sleep long enough for a slow machine is wasted on every other run.
+ */
+const settle = async (p) => {
+  await p.waitForFunction(() => {
+    const r = document.querySelector('#agentArena .ag-chart')?.getBoundingClientRect()
+    if (!r) return true
+    const was = window.__agSettle
+    window.__agSettle = r.top
+    return was != null && Math.abs(was - r.top) < 0.5
+  }, null, { timeout: 8000 }).catch(() => {})
+  await p.evaluate(() => { delete window.__agSettle })
+}
+
 const waitFor = async (p, label, fn, arg, ms = 25000) => {
   const t0 = Date.now()
   for (;;) {
@@ -138,6 +157,61 @@ for (const [label, opts] of [['phone', { ...devices['iPhone 14 Pro'] }], ['deskt
   t(`${label}: pressing a bot in the legend highlights its line, on top, and fades the others`, lit, { focus: true, lines: 1, top: true, faded: true, leg: 'momentum' })
   await p.click('#agentArena .ag-leg[data-ag-focus="momentum"]')
   t(`${label}: pressing it again lets go`, await p.evaluate(() => document.querySelector('#agentArena .ag-chart').classList.contains('has-focus')), false)
+
+  // "add like a button that when pressed it highlights the chosen bot performance (this feature
+  // exist already but not the button for more easy access)". Picking was only possible ON the
+  // chart -- a legend pill or a 2px line -- so using it meant scrolling back up and hitting the
+  // right one. Every standings card now carries the same control.
+  t(`${label}: every standings card has a highlight button`,
+    await p.evaluate(() => document.querySelectorAll('#agentArena .ag-card .ag-pick').length), 6)
+  t(`${label}: it starts unpressed`,
+    await p.evaluate(() => document.querySelectorAll('#agentArena .ag-pick[aria-pressed="true"]').length), 0)
+  await p.click('#agentArena .ag-card[data-ag="dip"] .ag-pick')
+  t(`${label}: pressing it on a card highlights that bot on the chart`, await p.evaluate(() => {
+    const ch = document.querySelector('#agentArena .ag-chart')
+    return { focus: ch.classList.contains('has-focus'), lit: ch.querySelector('path.ag-line.on + path')?.dataset.agFocus,
+      leg: ch.querySelector('.ag-leg.on')?.dataset.agFocus,
+      faded: getComputedStyle(ch.querySelector('path.ag-line:not(.on)')).opacity < 0.5 }
+  }), { focus: true, lit: 'dip', leg: 'dip', faded: true })
+  t(`${label}: and the card's own button shows it is the one picked`, await p.evaluate(() => {
+    const on = [...document.querySelectorAll('#agentArena .ag-pick')].filter(b => b.getAttribute('aria-pressed') === 'true')
+    return [on.length, on[0]?.closest('.ag-card')?.dataset.ag, on[0]?.classList.contains('on')]
+  }), [1, 'dip', true])
+  // Only one at a time: picking a second card must not leave two cards claiming to be lit.
+  await settle(p)
+  await p.click('#agentArena .ag-card[data-ag="oracle"] .ag-pick')
+  t(`${label}: picking another moves the highlight rather than adding one`, await p.evaluate(() => {
+    const on = [...document.querySelectorAll('#agentArena .ag-pick[aria-pressed="true"]')]
+    return [on.length, on[0]?.closest('.ag-card')?.dataset.ag, document.querySelector('#agentArena .ag-leg.on')?.dataset.agFocus]
+  }), [1, 'oracle', 'oracle'])
+  await settle(p)
+  if (SHOT) await p.screenshot({ path: `${SHOT}/botpit-highlight-${label}.png` })
+  await p.click('#agentArena .ag-card[data-ag="oracle"] .ag-pick')
+  t(`${label}: pressing the lit card again lets go`, await p.evaluate(() => [
+    document.querySelector('#agentArena .ag-chart').classList.contains('has-focus'),
+    document.querySelectorAll('#agentArena .ag-pick[aria-pressed="true"]').length]), [false, 0])
+
+  // "Make the chart always have fixed % showing and updated(added) when needed": the gridlines
+  // are round numbers and the chart's own top and bottom ARE gridlines, rather than the data
+  // plus a margin that shifted on every refresh. tests/suites/agentaxis.test.mjs has the rule;
+  // this is only that the labels reach the screen.
+  const ax = await p.evaluate(() => [...document.querySelectorAll('#agentArena .ag-chart text.ag-ax')]
+    .map(e => e.textContent).filter(x => x.endsWith('%')))
+  t(`${label}: the chart labels every gridline as a percentage`, ax.length >= 3 && ax.every(x => /^[+-]?\d+(\.\d+)?%$/.test(x)), true)
+  t(`${label}: zero is one of them`, ax.includes('0%'), true)
+  t(`${label}: and they are round numbers, not the data's own extremes`,
+    ax.every(x => Number.isInteger(+x.replace(/[+%]/g, '') * 100 / 100)), true)
+  t(`${label}: the zero line is drawn`,
+    await p.evaluate(() => document.querySelectorAll('#agentArena .ag-chart line.ag-zero').length), 1)
+
+  // Pressing the cards above left the page scrolled DOWN to them -- Playwright scrolls an element
+  // into view to click it, and the standings sit below the chart, so on a phone the chart ends up
+  // several hundred pixels above the viewport. The hover test below measures where the chart is
+  // and moves the mouse there, which does nothing when "there" is off screen. Put it back, and
+  // wait for the motion to stop rather than for a fixed time: how long a smooth scroll takes is
+  // the browser's business.
+  await p.evaluate(() => document.querySelector('#agentArena .ag-chart')?.scrollIntoView({ block: 'center' }))
+  await settle(p)
 
   // Hover the middle of the chart: the readout lists all five, best first.
   const box = await p.locator('#agentArena .ag-chart svg').boundingBox()
