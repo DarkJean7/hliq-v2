@@ -89,18 +89,22 @@ export function createPaperViews({ dir, readOwner, ownerOf, boardRows, agents = 
     return { ok: true }
   }
 
-  /** A visitor: the account behind a board name. → { ok, name, store, agent? } | { ok: false, code, error } */
-  function view(name) {
+  /**
+   * A visitor: the account behind a board name. → { ok, name, store, agent? } | { ok: false, code, error }
+   * opts.hidden: a hidden row too — only for a caller that has checked the dev PIN (the chart's
+   * dev view, serve-prod's /lb-series). A visit never passes it.
+   */
+  function view(name, opts = {}) {
     const n = norm(name)
     if (!n) return { ok: false, code: 400, error: 'name required' }
-    const ag = (agents() ?? []).find(a => !a.hidden && norm(a.row?.name) === n)
+    const ag = (agents() ?? []).find(a => (opts.hidden || !a.hidden) && norm(a.row?.name) === n)
     if (ag) {
       const o = agentOwner()
       const store = o ? publicStore(readOwner(o)?.kv?.[storeKeyOf(ag.id)]?.v) : null
       return store ? { ok: true, name: ag.row.name, store, agent: true } : { ok: false, code: 503, error: 'agent not running yet' }
     }
     const row = rowOf(n)
-    if (!row || row.hidden) return { ok: false, code: 404, error: 'not on the board' }
+    if (!row || (row.hidden && !opts.hidden)) return { ok: false, code: 404, error: 'not on the board' }
     const l = readLinks()[n]
     // On the board but never linked: its owner's app has not been back since this shipped.
     if (!l || !row.secret || l.sec !== sha(row.secret)) return { ok: false, code: 404, error: 'not visitable yet', board: true }

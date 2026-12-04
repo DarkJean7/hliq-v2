@@ -5,6 +5,10 @@
 // pit. add the end of the account performance line … a joined circle containing the account img.
 // make the mini chart expandable to full view. include back button to return".
 //
+// Then "make the real board show all accounts … only in expanded mode … the same to the other
+// boards", "the sort is not changing the chart", the avatars that spilled out of the top on the
+// Paper board, and "make the chart only all time": on a Paper board of fourteen.
+//
 // Hermetic: /lb-known, /lb-series and Hyperliquid are stubbed. One account has a photo (/pfp),
 // the rest 404, so both the picture and the letter avatar under it are exercised.
 // Run:  npm run test:browser        (expects a dev server; pass --port=NNNN)
@@ -30,6 +34,10 @@ const ROWS = Object.fromEntries(ACCTS.map((k, i) => [k.addr, { addr: k.addr, acc
 const now = Date.now(), DAY = 864e5
 const line = (slope) => Array.from({ length: 30 }, (_, d) => [now - (29 - d) * DAY, +(slope * d).toFixed(2)])
 const SERIES = Object.fromEntries(ACCTS.map((k, i) => [k.addr.toLowerCase(), { month: line((i - 2) * 0.4), allTime: line((i - 2) * 2) }]))
+// Fourteen paper accounts: Net PnL falls as Value rises, so the two sorts pick different tens.
+const PN = 14
+const PAPER = Array.from({ length: PN }, (_, i) => ({ name: 'Pacct' + String(i).padStart(2, '0'), equity: 1000 + i * 10, pnl: 100 - i * 5, unrealizedPnl: 0, fills: 3, createdAt: now - 40 * DAY }))
+const PSERIES = Object.fromEntries(PAPER.map((r, i) => [r.name.toLowerCase(), { allTime: line(i % 2 ? 0.05 * i : -0.04 * i), month: line(0) }]))
 const MIDS = { BTC: '90000', HYPE: '40' }
 const UNIVERSE = Object.keys(MIDS).map(name => ({ name, szDecimals: 2, maxLeverage: 20 }))
 const HL = { meta: { universe: UNIVERSE }, metaAndAssetCtxs: [{ universe: UNIVERSE }, UNIVERSE.map(u => ({ funding: '0', openInterest: '0', prevDayPx: MIDS[u.name], dayNtlVlm: '0', premium: '0', oraclePx: MIDS[u.name], markPx: MIDS[u.name], midPx: MIDS[u.name], impactPxs: [MIDS[u.name], MIDS[u.name]] }))], perpDexs: [null], allMids: MIDS, spotMeta: { tokens: [], universe: [] } }
@@ -44,7 +52,8 @@ for (const [label, opts] of [['mobile', { viewport: { width: 430, height: 930 },
   const seriesAsked = []
   await ctx.route('**/api/**', r => r.fulfill({ status: 503, body: 'offline in test' }))
   await ctx.route('**/lb-known', r => r.fulfill({ status: 200, contentType: 'application/json', json: { at: now, rows: ROWS } }))
-  await ctx.route(/\/lb-series\?/, r => { const b = new URL(r.request().url()).searchParams.get('board'); seriesAsked.push(b); return r.fulfill({ status: 200, contentType: 'application/json', json: b === 'popular' ? { at: now, series: SERIES } : { at: now, series: {} } }) })
+  await ctx.route(/\/lb-series\?/, r => { const b = new URL(r.request().url()).searchParams.get('board'); seriesAsked.push(b); return r.fulfill({ status: 200, contentType: 'application/json', json: { at: now, series: b === 'popular' ? SERIES : b === 'paper' ? PSERIES : {} } }) })
+  await ctx.route(/\/paper-board$/, r => r.fulfill({ status: 200, contentType: 'application/json', json: { rows: PAPER, quiet: [], simulated: true, updatedAt: now } }))
   await ctx.route(/\/pfp\/0x/, r => r.request().url().toLowerCase().endsWith(ACCTS[0].addr.toLowerCase()) ? r.fulfill({ status: 200, contentType: 'image/png', body: PNG }) : r.fulfill({ status: 404, body: '' }))
   await ctx.route(HL_HOST, (route) => {
     let b = {}
@@ -101,12 +110,8 @@ for (const [label, opts] of [['mobile', { viewport: { width: 430, height: 930 },
   ok(`${label}: pressing a name picks that account`, await p.evaluate(([s, k]) => document.querySelector(`${s} .lbc`)?.classList.contains('has-focus') && document.querySelector(`${s} path.lbc-line.on`) != null && document.querySelector(`${s} .lbc-leg.on`)?.dataset.lbcFocus === k, [S, k0]))
   await p.click(`${S} .lbc-leg[data-lbc-focus="${k0}"]`)
 
-  // 30D / All. Straight test lines rescale to the same path, so compare the axis labels.
-  const before = await p.evaluate((s) => [...document.querySelectorAll(`${s} .lbc-ax`)].map(t => t.textContent).join('|'), S)
-  await p.click(`${S} [data-lbc-win="allTime"]`)
-  await waitFor(p, 'the All window', (s) => document.querySelector(`${s} [data-lbc-win="allTime"]`)?.classList.contains('on'), S)
-  ok(`${label}: 30D / All switches the window`, await p.evaluate(([s, b]) => [...document.querySelectorAll(`${s} .lbc-ax`)].map(t => t.textContent).join('|') !== b, [S, before]))
-  await p.click(`${S} [data-lbc-win="month"]`)
+  // All time only.
+  ok(`${label}: all time only, no 30D`, await p.evaluate((s) => !document.querySelector(`${s} [data-lbc-win]`) && /All time/.test(document.querySelector(`${s} .lbc-bar`)?.textContent ?? '') && !/30D/.test(document.querySelector(`${s}`)?.textContent ?? ''), S))
 
   // Expand, and Back.
   await p.click(`${S} [data-lbc-open]`)
@@ -126,6 +131,37 @@ for (const [label, opts] of [['mobile', { viewport: { width: 430, height: 930 },
   await p.keyboard.press('Escape')
   ok(`${label}: so does Escape`, await p.evaluate(() => !document.querySelector('.lbc-full')))
   ok(`${label}: only the board on screen is asked for`, seriesAsked.every(b => b === 'popular' || b === 'real'), seriesAsked)
+
+  // ── Paper: fourteen accounts ──
+  const P = '.lbc-slot[data-lbc="paper"]'
+  if (label === 'mobile') await p.evaluate(() => window._mobVLbMode('paper'))
+  else await p.evaluate(() => window.__lbDeskMode('paper'))
+  await waitFor(p, 'the paper chart', (s) => document.querySelectorAll(`${s} path.lbc-line`).length > 0, P)
+  const keys = (s) => p.evaluate((s) => [...document.querySelectorAll(`${s} .lbc-leg`)].map(b => b.dataset.lbcFocus), s)
+  await p.evaluate(() => window.__lbSort('net'))
+  await waitFor(p, 'the net sort', (s) => document.querySelector(`${s} .lbc-leg`)?.dataset.lbcFocus === 'pacct00', P)
+  const byNet = await keys(P)
+  ok(`${label}: paper, the small chart draws the board's first ten`, byNet.length === 10 && byNet[0] === 'pacct00' && byNet.includes('pacct09') && !byNet.includes('pacct13'), byNet)
+  await p.evaluate(() => window.__lbSort('value'))
+  await waitFor(p, 'the value sort', (s) => document.querySelector(`${s} .lbc-leg`)?.dataset.lbcFocus === 'pacct13', P)
+  const byValue = await keys(P)
+  ok(`${label}: the sort changes which ten, and their order`, byValue.length === 10 && byValue[0] === 'pacct13' && !byValue.includes('pacct00'), byValue)
+  const inside = (sel) => p.evaluate((sel) => {
+    const svg = document.querySelector(sel + ' svg'), r = svg.getBoundingClientRect()
+    const avs = [...svg.querySelectorAll('g.lbc-av')].map(g => [...g.querySelectorAll('circle')].at(-1).getBoundingClientRect())
+    // and no join is a long vertical stroke: each avatar sits near its line's end
+    const far = [...svg.querySelectorAll('g.lbc-av .lbc-join')].map(j => j.getBBox()).filter(b => b.height > r.height * 0.6).length
+    return { n: avs.length, out: avs.filter(a => a.top < r.top - 0.5 || a.bottom > r.bottom + 0.5).length, far }
+  }, sel)
+  const small = await inside(P)
+  ok(`${label}: ten avatars, all inside the plot`, small.n === 10 && small.out === 0 && small.far === 0, small)
+  await p.click(`${P} [data-lbc-open]`)
+  await waitFor(p, 'paper full screen', () => !!document.querySelector('.lbc-full svg'))
+  const big = await inside('.lbc-full')
+  const bigLeg = await p.evaluate(() => document.querySelectorAll('.lbc-full .lbc-leg').length)
+  ok(`${label}: expanded draws every account, avatars inside`, big.n === PN && bigLeg === PN && big.out === 0, { ...big, bigLeg })
+  if (process.argv.includes('--shot')) await p.screenshot({ path: `lbchart-${label}-paperfull.png` })
+  await p.click('.lbc-full [data-lbc-close]')
   ok(`${label}: no page errors`, !errs.length, errs)
   if (process.argv.includes('--shot')) await p.screenshot({ path: `lbchart-${label}.png` })
   await ctx.close()

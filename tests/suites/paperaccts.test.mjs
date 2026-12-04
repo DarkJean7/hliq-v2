@@ -182,7 +182,7 @@ console.log(nl + '-- the paper board is the real board, section for section --')
   t('track figures are clamped', srv.includes('profitFactor: optNum(tr.profitFactor, 0, 1e9)'))
   t('paper rows can be hidden by a dev, like real ones',
     srv.includes("path === '/api/leaderboard/paper/hide'") && srv.includes('.filter(r => isAdmin || !r.hidden)'))
-  t('one mapper feeds both shells', cli.includes('function _lbPaperRowsMapped()') && cli.includes('rows = _lbPaperRowsMapped().sort('))
+  t('one mapper feeds both shells', cli.includes('function _lbPaperRowsMapped()') && cli.includes('rows = _lbSortRows(_lbPaperRowsMapped())'))
   t('desktop has the Real / Paper switch', cli.includes("window.__lbDeskMode = function(m)") && cli.includes('${_lbDeskModeBar()}'))
   t('a real-board load cannot paint over the paper view',
     grab(cli, 'async function renderLeaderboard()').includes("if (_lbDeskMode !== 'real') return")

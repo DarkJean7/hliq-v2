@@ -214,16 +214,23 @@ let lbsData = null, lbsInflight = null, paperSeriesMemo = null
 function lbsFromDisk() {
   try { const d = JSON.parse(readFileSync(LBS_FILE, 'utf8')); if (d?.at && d.series && (!lbsData || d.at > lbsData.at)) lbsData = d } catch {}
 }
-function lbsRefresh() {
+// Hidden wallets: hliq-strat lists them only to a PIN-holder, so a round started by one (pin) learns
+// them and keeps them in `hid`; a round started by anyone else keeps drawing them from that list.
+// `pub` is the public board at the last round, and all anyone without the PIN is ever sent.
+function lbsRefresh(pin = null, force = false) {
   if (lbsInflight) return lbsInflight
   lbsInflight = (async () => {
     lbsFromDisk()
-    if (lbsData && Date.now() - lbsData.at < LBS_TTL) return
+    if (!force && lbsData && Date.now() - lbsData.at < LBS_TTL) return
     try { if (Date.now() - statSync(LBS_LOCK).mtimeMs < 5 * 60_000) return } catch {}
     try { mkdirSync(dirname(LBS_FILE), { recursive: true }); writeFileSync(LBS_LOCK, String(process.pid)) } catch {}
-    const r = await fetch(`http://127.0.0.1:${API_PORT}/api/leaderboard`, { signal: AbortSignal.timeout(10_000) })
+    const r = await fetch(`http://127.0.0.1:${API_PORT}/api/leaderboard`, { signal: AbortSignal.timeout(10_000), headers: pin ? { 'x-lb-pin': pin } : {} })
     if (!r.ok) throw new Error('board HTTP ' + r.status)
-    const addrs = [...new Set((await r.json()).map(e => String(typeof e === 'string' ? e : e?.addr ?? '').toLowerCase()).filter(a => /^0x[0-9a-f]{40}$/.test(a)))].slice(0, 60)
+    const addrOf = (e) => String(typeof e === 'string' ? e : e?.addr ?? '').toLowerCase()
+    const list = (await r.json()).filter(e => /^0x[0-9a-f]{40}$/.test(addrOf(e)))
+    const pub = list.filter(e => !e?.hidden).map(addrOf)
+    const hid = pin ? list.filter(e => e?.hidden).map(addrOf) : (lbsData?.hid ?? []).filter(a => !pub.includes(a))
+    const addrs = [...new Set([...pub, ...hid])].slice(0, 60)
     const prev = lbsData?.series ?? {}, series = {}
     let first = true
     for (const addr of addrs) {
@@ -236,7 +243,7 @@ function lbsRefresh() {
         if (e.rateLimited) { for (const a of addrs) if (!(a in series) && prev[a]) series[a] = prev[a]; break }
       }
     }
-    lbsData = { at: Date.now(), series }
+    lbsData = { at: Date.now(), series, pub, hid, pinned: !!pin || !!lbsData?.pinned }
     try { writeAtomic(LBS_FILE, JSON.stringify(lbsData)) } catch {}
   })().finally(() => { try { if (readFileSync(LBS_LOCK, 'utf8') === String(process.pid)) unlinkSync(LBS_LOCK) } catch {} }).catch(e => console.warn('[lb-series] refresh failed:', e.message)).finally(() => { lbsInflight = null })
   return lbsInflight
@@ -1528,20 +1535,35 @@ createServer((req, res) => {
       return popData?.series ? send(200, { at: popData.at, series: popData.series }) : send(503, { series: null })
     }
     if (board === 'real') {
-      lbsFromDisk()
-      if (!lbsData || Date.now() - lbsData.at > LBS_TTL) lbsRefresh()
-      return lbsData ? send(200, { at: lbsData.at, series: lbsData.series }) : send(503, { series: null })
+      ;(async () => {
+        const pin = req.headers['x-lb-pin'] ? String(req.headers['x-lb-pin']).slice(0, 200) : null
+        const dev = pin ? (await devPinOk(pin)) === true : false
+        lbsFromDisk()
+        // A PIN-holder's first look: a round that can see the hidden wallets, once.
+        if (dev && lbsData && !lbsData.pinned) lbsRefresh(pin, true)
+        else if (!lbsData || Date.now() - lbsData.at > LBS_TTL) lbsRefresh(dev ? pin : null)
+        if (!lbsData) return send(503, { series: null })
+        const pub = new Set(lbsData.pub ?? [])
+        // A round from before `pub` existed only ever saw the public board.
+        const series = dev || !lbsData.pub ? lbsData.series : Object.fromEntries(Object.entries(lbsData.series).filter(([a]) => pub.has(a)))
+        return send(200, { at: lbsData.at, series })
+      })()
+      return
     }
     if (board === 'paper') {
       ;(async () => {
-        if (paperSeriesMemo && Date.now() - paperSeriesMemo.at < 60_000) return send(200, paperSeriesMemo)
+        // Hidden rows only to a PIN-holder, as on the board itself; a memo for each.
+        const pin = req.headers['x-lb-pin'] ? String(req.headers['x-lb-pin']).slice(0, 200) : null
+        const dev = pin ? (await devPinOk(pin)) === true : false
+        paperSeriesMemo ??= {}
+        const memo = paperSeriesMemo[dev ? 'dev' : 'pub']
+        if (memo && Date.now() - memo.at < 60_000) return send(200, memo)
         let names = []
-        try { const r = await fetch(`http://127.0.0.1:${API_PORT}/api/leaderboard/paper`); if (r.ok) names = ((await r.json()).rows ?? []).map(x => x.name) } catch {}
-        try { names.push(...(JSON.parse(readFileSync(agentRunner.boardFile, 'utf8')).agents ?? []).filter(a => !a.hidden).map(a => a.row?.name)) } catch {}
+        try { const r = await fetch(`http://127.0.0.1:${API_PORT}/api/leaderboard/paper`, { headers: dev ? { 'x-lb-pin': pin } : {} }); if (r.ok) names = ((await r.json()).rows ?? []).map(x => x.name) } catch {}
+        try { names.push(...(JSON.parse(readFileSync(agentRunner.boardFile, 'utf8')).agents ?? []).filter(a => dev || !a.hidden).map(a => a.row?.name)) } catch {}
         const series = {}
-        for (const n of names.filter(Boolean)) { const v = paperViews().view(n); if (v.ok) { const s = paperSeriesAll(v.store); if (Object.keys(s).length) series[n.toLowerCase()] = s } }
-        paperSeriesMemo = { at: Date.now(), series }
-        return send(200, paperSeriesMemo)
+        for (const n of names.filter(Boolean)) { const v = paperViews().view(n, { hidden: dev }); if (v.ok) { const s = paperSeriesAll(v.store); if (Object.keys(s).length) series[n.toLowerCase()] = s } }
+        return send(200, (paperSeriesMemo[dev ? 'dev' : 'pub'] = { at: Date.now(), series }))
       })()
       return
     }

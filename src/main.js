@@ -23352,6 +23352,8 @@ function _lbChartNote(mode, rows) {
 }
 initLbChart({
   T: (en, es) => _T(en, es),
+  // The dev PIN, as the board itself sends it: hidden rows are on a dev's board, so their lines too.
+  headers: () => _lbAuthHeaders() ?? {},
   rows: (mode) => _lbChartRows[mode] ?? [],
   // The picture, over the letter avatar the board shows when there is none.
   avatar: (r) => {
@@ -37280,12 +37282,14 @@ const _lbDeskHead = `<thead><tr>
 async function _lbRenderDeskPaper(root) {
   root.innerHTML = `<div class="lb-loading">Fetching paper accounts…</div>`
   await _lbPaperFetch(null)
-  const rows = _lbPaperRowsMapped().sort((a, b) => (b.accountValue ?? 0) - (a.accountValue ?? 0))
+  // The same sort as the other boards: it had none, so the chart above it could not follow one.
+  const rows = _lbSortRows(_lbPaperRowsMapped())
   _lbChartNote('paper', rows)
   root.innerHTML = `
     <div class="lb-toolbar">
       ${_lbDeskModeBar()}
       <div class="lb-count">${rows.length} paper account${rows.length !== 1 ? 's' : ''}</div>
+      ${_lbDeskSortBar()}
       <button class="btn-sm" onclick="window.__lbPaperOptOut()">${localStorage.getItem('hliq_paper_lb_optout') === '1' ? '▶ Share mine' : '⏸ Stop sharing'}</button>
       <button class="btn-sm" onclick="renderLeaderboard()">↻ Refresh</button>
     </div>
@@ -37293,7 +37297,7 @@ async function _lbRenderDeskPaper(root) {
     ${rows.length ? `<div class="table-wrap">
       <table class="lb-table">
         ${_lbDeskHead}
-        <tbody>${rows.map((r, i) => _lbRowHtml(r, i + 1)).join('')}</tbody>
+        <tbody>${rows.map((r, i) => _lbRowHtml(r, i + 1, _lbSortDir < 0)).join('')}</tbody>
       </table>
     </div>` : `<div class="lb-empty">No paper results yet. Every paper account you create is listed here automatically.</div>`}`
 }
