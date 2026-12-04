@@ -13,6 +13,9 @@
     "alloc-reconcile": "node tests/alloc-reconcile.mjs",
     "health-reconcile": "node tests/health-reconcile.mjs",
     "gridladder-backtest": "node tests/gridladder-backtest.mjs",
+    "agents-fetch": "node tests/agents2-fetch.mjs",
+    "agents-backtest": "node tests/agents2-backtest.mjs",
+    "agents-sweep": "node tests/agents2-sweep.mjs",
     "research:signals": "node tests/signal-research.mjs"
   },
   "dependencies": {
