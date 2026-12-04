@@ -14,7 +14,7 @@ import { llamaSummaryUrl, sumDaily } from './src/llama.js'
 import { cleanPortfolio, upsertFeatured } from './src/pfshared.js'
 import { createPaperHost, loadMarket, marketFor, ownerOf } from './src/paperhost.js'
 import { createPaperViews } from './src/paperview.js'
-import { hlSeriesAll, paperSeriesAll } from './src/lbseries.js'
+import { hlMetricsAll, paperMetricsAll } from './src/lbseries.js'
 import { dailyFunding, mergeDaily, fundingInfo, FUND_DAYS } from './src/pffunding.js'
 import { isAllowedYahoo, yahooUrl, cgChartUrl, parseYahooDaily, parseCgChart, toUsd, FX_PER_USD, needsUsd, planFor, closesFor, wantsCg } from './src/pfsources.js'
 import { coinsOf, coinFile, stalest, buildPerf, HIST_FROM as PFC_FROM } from './src/pfgallery.js'
@@ -185,7 +185,7 @@ function popRefresh() {
         await new Promise(r => setTimeout(r, POP_GAP))
         const cs = await popInfo({ type: 'clearinghouseState', user: addr })
         rows[addr] = knownRow(addr, portfolio, cs) ?? prev[addr] ?? null
-        series[addr] = hlSeriesAll(portfolio)
+        series[addr] = hlMetricsAll(portfolio)
       } catch (e) {
         rows[addr] = prev[addr] ?? null
         if (prevSeries[addr]) series[addr] = prevSeries[addr]
@@ -237,7 +237,7 @@ function lbsRefresh(pin = null, force = false) {
       try {
         if (!first) await new Promise(res => setTimeout(res, LBS_GAP))
         first = false
-        series[addr] = hlSeriesAll(await popInfo({ type: 'portfolio', user: addr }))
+        series[addr] = hlMetricsAll(await popInfo({ type: 'portfolio', user: addr }))
       } catch (e) {
         if (prev[addr]) series[addr] = prev[addr]
         if (e.rateLimited) { for (const a of addrs) if (!(a in series) && prev[a]) series[a] = prev[a]; break }
@@ -1562,7 +1562,7 @@ createServer((req, res) => {
         try { const r = await fetch(`http://127.0.0.1:${API_PORT}/api/leaderboard/paper`, { headers: dev ? { 'x-lb-pin': pin } : {} }); if (r.ok) names = ((await r.json()).rows ?? []).map(x => x.name) } catch {}
         try { names.push(...(JSON.parse(readFileSync(agentRunner.boardFile, 'utf8')).agents ?? []).filter(a => dev || !a.hidden).map(a => a.row?.name)) } catch {}
         const series = {}
-        for (const n of names.filter(Boolean)) { const v = paperViews().view(n, { hidden: dev }); if (v.ok) { const s = paperSeriesAll(v.store); if (Object.keys(s).length) series[n.toLowerCase()] = s } }
+        for (const n of names.filter(Boolean)) { const v = paperViews().view(n, { hidden: dev }); if (v.ok) { const s = paperMetricsAll(v.store); if (Object.keys(s).length) series[n.toLowerCase()] = s } }
         return send(200, (paperSeriesMemo[dev ? 'dev' : 'pub'] = { at: Date.now(), series }))
       })()
       return

@@ -33,17 +33,30 @@ const ACCTS = KNOWN.slice(0, N)
 const ROWS = Object.fromEntries(ACCTS.map((k, i) => [k.addr, { addr: k.addr, accountValue: 1e6 * (i + 2), netPnl: 1e5 * (N - i), unrealizedPnl: 0, realizedPnl: 1e5 * (N - i), periods: {}, totalVolume: 1e9, positions: [], openOrders: [], outcomes: [] }]))
 const now = Date.now(), DAY = 864e5
 const line = (slope) => Array.from({ length: 30 }, (_, d) => [now - (29 - d) * DAY, +(slope * d).toFixed(2)])
-const SERIES = Object.fromEntries(ACCTS.map((k, i) => [k.addr.toLowerCase(), { month: line((i - 2) * 0.4), allTime: line((i - 2) * 2) }]))
+// Three metrics per account, as /lb-series sends them. Deliberately different SHAPES, not just
+// different numbers: a chart that silently kept drawing return would still look plausible, so the
+// assertions below compare the drawn path between sorts rather than trusting the axis label.
+const SERIES = Object.fromEntries(ACCTS.map((k, i) => [k.addr.toLowerCase(), { allTime: {
+  roe: line((i - 2) * 2),
+  // NOT a scalar multiple of roe. The chart scales each metric to its own data, so a net curve
+  // that was just "roe times 4500" drew a path identical to the pixel -- correct of the chart,
+  // and useless as a test. It has to differ in SHAPE.
+  net: line(0).map(([t], d) => [t, Math.round((i - 2) * 9000 * Math.sin(d / 7))]),
+  value: line(0).map(([t], d) => [t, 1e6 * (i + 2) + d * 5000]),
+} }]))
 // Fourteen paper accounts: Net PnL falls as Value rises, so the two sorts pick different tens.
 const PN = 14
 const PAPER = Array.from({ length: PN }, (_, i) => ({ name: 'Pacct' + String(i).padStart(2, '0'), equity: 1000 + i * 10, pnl: 100 - i * 5, unrealizedPnl: 0, fills: 3, createdAt: now - 40 * DAY }))
-const PSERIES = Object.fromEntries(PAPER.map((r, i) => [r.name.toLowerCase(), { allTime: line(i % 2 ? 0.05 * i : -0.04 * i), month: line(0) }]))
+const PSERIES = Object.fromEntries(PAPER.map((r, i) => [r.name.toLowerCase(), { allTime: {
+  roe: line(i % 2 ? 0.05 * i : -0.04 * i), net: line(i % 2 ? 7 * i : -5 * i), value: line(0).map(([t], d) => [t, 1000 + i * 10 + d]),
+} }]))
 const MIDS = { BTC: '90000', HYPE: '40' }
 const UNIVERSE = Object.keys(MIDS).map(name => ({ name, szDecimals: 2, maxLeverage: 20 }))
 const HL = { meta: { universe: UNIVERSE }, metaAndAssetCtxs: [{ universe: UNIVERSE }, UNIVERSE.map(u => ({ funding: '0', openInterest: '0', prevDayPx: MIDS[u.name], dayNtlVlm: '0', premium: '0', oraclePx: MIDS[u.name], markPx: MIDS[u.name], midPx: MIDS[u.name], impactPxs: [MIDS[u.name], MIDS[u.name]] }))], perpDexs: [null], allMids: MIDS, spotMeta: { tokens: [], universe: [] } }
 // A 1×1 PNG for the one account with a photo.
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
 
+const SHOTDIR = (process.argv.find(a => a.startsWith('--shotdir=')) || '').split('=')[1] || '.'
 const browser = await chromium.launch()
 for (const [label, opts] of [['mobile', { viewport: { width: 430, height: 930 }, isMobile: true, hasTouch: true }], ['desktop', { viewport: { width: 1500, height: 950 } }]]) {
   console.log('\n-- ' + label + ' --')
@@ -123,7 +136,7 @@ for (const [label, opts] of [['mobile', { viewport: { width: 430, height: 930 },
       back: /Back/.test(ov.querySelector('[data-lbc-close]')?.textContent ?? ''), onTop: ov.contains(document.elementFromPoint(innerWidth / 2, innerHeight / 2)), avatars: ov.querySelectorAll('g.lbc-av').length }
   }, S)
   ok(`${label}: expanded, it covers the screen, taller, fits, on top, with its avatars`, f, { cover: true, taller: true, fits: true, back: true, onTop: true, avatars: N })
-  if (process.argv.includes('--shot')) await p.screenshot({ path: `lbchart-${label}-full.png` })
+  if (process.argv.includes('--shot')) await p.screenshot({ path: `${SHOTDIR}/lbchart-${label}-full.png` })
   await p.click('.lbc-full [data-lbc-close]')
   ok(`${label}: ← Back returns to the board`, await p.evaluate((s) => !document.querySelector('.lbc-full') && !!document.querySelector(`${s} svg`), S))
   await p.click(`${S} [data-lbc-open]`)
@@ -131,6 +144,58 @@ for (const [label, opts] of [['mobile', { viewport: { width: 430, height: 930 },
   await p.keyboard.press('Escape')
   ok(`${label}: so does Escape`, await p.evaluate(() => !document.querySelector('.lbc-full')))
   ok(`${label}: only the board on screen is asked for`, seriesAsked.every(b => b === 'popular' || b === 'real'), seriesAsked)
+
+  // ── the chart follows the sort ──
+  // THE REPORTED BUG, on the board it was reported on. Real has six accounts here and the chart
+  // draws ten, so every line is on screen under every sort -- and a line's colour follows the
+  // account rather than its rank, on purpose, so re-sorting moved nothing. The chart was
+  // identical under all three sorts. It now plots what the board is ordered by.
+  const shape = (sel) => p.evaluate((s) => ({
+    title: document.querySelector(`${s} .lbc-title`)?.textContent.trim(),
+    axis: [...document.querySelectorAll(`${s} text.lbc-ax`)].map(e => e.textContent).filter(x => /[%$]/.test(x)),
+    d: [...document.querySelectorAll(`${s} path.lbc-line`)].map(e => e.getAttribute('d')).join('|'),
+    legend: [...document.querySelectorAll(`${s} .lbc-leg b`)].map(e => e.textContent.trim()),
+  }), sel)
+  const seriesCalls = seriesAsked.length
+  // Pressing the sort you are already on FLIPS the direction rather than choosing it, so never
+  // open with the board's starting sort (roe) -- doing so reversed every later sort in this file
+  // and the paper assertions below came back upside down. roe is measured last, from value.
+  await waitFor(p, 'the real chart', (s) => document.querySelectorAll(`${s} path.lbc-line`).length > 0, S)
+  await p.evaluate(() => window.__lbSort('net'))
+  await waitFor(p, 'the net chart', (s) => /\$/.test([...document.querySelectorAll(`${s} text.lbc-ax`)].map(e => e.textContent).join('')), S)
+  const asNet = await shape(S)
+  await p.evaluate(() => window.__lbSort('value'))
+  await waitFor(p, 'the value chart', (s) => (document.querySelector(`${s} .lbc-title`)?.textContent ?? '') === 'Account value', S)
+  const asValue = await shape(S)
+  await p.evaluate(() => window.__lbSort('roe'))
+  await waitFor(p, 'the roe chart', (s) => (document.querySelector(`${s} .lbc-title`)?.textContent ?? '') === 'Return', S)
+  const asRoe = await shape(S)
+
+  ok(`${label}: the chart redraws when the sort changes, on a board where every line already fits`,
+    asRoe.d.length > 0 && asRoe.d !== asNet.d && asNet.d !== asValue.d && asRoe.d !== asValue.d,
+    [asRoe.d.length, asNet.d.length, asValue.d.length])
+  ok(`${label}: it says which metric it is showing`,
+    [asRoe.title, asNet.title, asValue.title].join('|') === 'Return|Net PnL|Account value',
+    [asRoe.title, asNet.title, asValue.title])
+  ok(`${label}: ROE is a percentage`, asRoe.axis.every(x => x.endsWith('%')) && asRoe.axis.length >= 2, asRoe.axis)
+  ok(`${label}: Net PnL is money`, asNet.axis.every(x => x.includes('$')) && asNet.axis.length >= 2, asNet.axis)
+  ok(`${label}: so is Value`, asValue.axis.every(x => x.includes('$')) && asValue.axis.length >= 2, asValue.axis)
+  ok(`${label}: the figure beside each name is money too, not a stray percentage`,
+    asNet.legend.length > 0 && asNet.legend.every(x => x.includes('$')), asNet.legend)
+  // Account values here are $2M-$8M and none is near zero: forcing 0 onto the axis would press
+  // every line into the top of the plot.
+  ok(`${label}: a value chart is not forced down to $0`, !asValue.axis.includes('$0') && !asValue.axis.includes('+$0'), asValue.axis)
+  // A return and a profit are both measured FROM nothing, so 0 stays on those.
+  ok(`${label}: a return chart keeps its zero line`, asRoe.axis.some(x => /^0(\.0)?%$/.test(x)), asRoe.axis)
+  ok(`${label}: switching sort is a repaint, not another round trip`, seriesAsked.length === seriesCalls, [seriesCalls, seriesAsked.length])
+  if (process.argv.includes('--shot')) {
+    for (const [by, title] of [['net', 'Net PnL'], ['value', 'Account value'], ['roe', 'Return']]) {
+      await p.evaluate((b) => window.__lbSort(b), by)
+      await waitFor(p, `the ${by} chart`, (a) => (document.querySelector(`${a[0]} .lbc-title`)?.textContent ?? '') === a[1], [S, title])
+      const box = await p.locator(`${S} .lbc`).boundingBox()
+      if (box) await p.screenshot({ path: `${SHOTDIR}/lbsort-${label}-${by}.png`, clip: box })
+    }
+  }
 
   // ── Paper: fourteen accounts ──
   const P = '.lbc-slot[data-lbc="paper"]'

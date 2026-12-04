@@ -18,6 +18,16 @@
  * All time only ("make the chart only all time. remove 30days"). The small chart draws the board's
  * first TOP in the board's own order, so a sort picks which; full screen draws every account the
  * board shows ("show all accounts … only in expanded mode").
+ *
+ * THE CHART FOLLOWS THE SORT: "the chart is not changing based on the type of sort selected (roe,
+ * net pnl, value)". Sorting used to change only WHICH accounts were drawn and in what order --
+ * and the colour is deliberately tied to the account rather than its rank, so that nobody moves
+ * colour when the board is re-sorted. On a board with fewer accounts than the chart draws, that
+ * left nothing to see at all: the Real board has five and the chart draws ten, so all three sorts
+ * produced the same picture, pixel for pixel. The sorted metric is now the one plotted -- return
+ * for ROE, dollars for Net PnL and Value -- so the chart answers the question the board is
+ * ordered by. src/lbseries.js computes all three; which one is drawn is a client-side choice, so
+ * changing sort redraws from cache and asks the server for nothing.
  */
 import './lbchart.css'
 
@@ -25,6 +35,20 @@ const TOP = 10                     // lines in the small chart: the board's firs
 const PALETTE = ['#60a5fa', '#a78bfa', '#22d3ee', '#f472b6', '#fbbf24', '#34d399', '#f97316', '#e879f9', '#94a3b8', '#84cc16']
 const HOUR = 3600e3
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
+
+/**
+ * What each sort plots, and how its numbers read.
+ *
+ * `zero: true` keeps 0 on the axis: a return and a profit are both measured FROM nothing, and a
+ * chart of them that does not show the line is meaningless. Account value is not -- forcing 0
+ * onto a chart of $11,000 accounts squashes every line into the top inch.
+ */
+const METRICS = {
+  roe:   { key: 'roe',   zero: true,  money: false, label: ['Return', 'Rentabilidad'] },
+  net:   { key: 'net',   zero: true,  money: true,  label: ['Net PnL', 'PnL neto'] },
+  value: { key: 'value', zero: false, money: true,  label: ['Account value', 'Valor de la cuenta'] },
+}
+const metricOf = (m) => METRICS[m] ?? METRICS.roe
 
 const TRIES = 18
 let ctx = null                     // { T, rows(mode), avatar(row) }
@@ -88,10 +112,14 @@ function fillAll() {
 }
 
 /** The accounts to draw, in board order, each with its colour: the first TOP, or all of them (big). */
-function linesOf(mode, big = false) {
+function linesOf(mode, big = false, mk = metricOf(ctx?.metric?.())) {
   const ser = cache[mode]?.series
   if (!ser) return null
-  const has = (ctx.rows(mode) ?? []).filter(r => ser[r.key]?.[WIN]?.length >= 2)
+  // An account with no curve for this metric is left out rather than drawn at zero -- "it has no
+  // profit history" and "it made nothing" are not the same line (an old round of /lb-series
+  // carries only the return series, so this is also what a stale cache looks like).
+  const pick = (k) => ser[k]?.[WIN]?.[mk.key]
+  const has = (ctx.rows(mode) ?? []).filter(r => pick(r.key)?.length >= 2)
   const rows = big ? has : has.slice(0, TOP)
   // Colour follows the account, not its rank: by its key, so re-sorting does not repaint anyone.
   const used = new Set()
@@ -102,7 +130,7 @@ function linesOf(mode, big = false) {
     for (let n = 0; n < PALETTE.length && used.has(i); n++) i = (i + 1) % PALETTE.length
     used.add(i)
     if (used.size >= PALETTE.length) used.clear()   // past ten, the colours go round again
-    return { ...r, color: PALETTE[i], pts: ser[r.key][WIN] }
+    return { ...r, color: PALETTE[i], pts: pick(r.key) }
   }).sort((a, b) => rows.indexOf(rows.find(x => x.key === a.key)) - rows.indexOf(rows.find(x => x.key === b.key)))
 }
 
@@ -113,15 +141,25 @@ function niceStep(raw) {
   return (n < 1.5 ? 1 : n < 3 ? 2 : n < 7 ? 5 : 10) * p
 }
 const fmtPct = (v) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v) >= 100 ? Math.abs(v).toFixed(0) : Math.abs(v).toFixed(1)}%`
+/** Dollars, short enough for an axis: $1.2M, $34.5k, $812, −$1.4k. */
+const fmtUsd = (v) => {
+  const a = Math.abs(v), sign = v < 0 ? '−' : ''
+  if (a >= 1e6) return `${sign}$${(a / 1e6).toFixed(a >= 1e7 ? 0 : 1)}M`
+  if (a >= 1e3) return `${sign}$${(a / 1e3).toFixed(a >= 1e4 ? 0 : 1)}k`
+  return `${sign}$${a >= 100 ? a.toFixed(0) : a.toFixed(2)}`
+}
+/** A value as the chosen metric reads it; a profit carries its sign, a balance does not. */
+const fmtVal = (v, m) => (!m.money ? fmtPct(v) : m.zero && v > 0 ? `+${fmtUsd(v)}` : fmtUsd(v))
 const fmtDay = (t) => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
 const fmtWhen = (t) => new Date(t).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 
 function chartHtml(mode, width, height, big) {
-  const lines = linesOf(mode, big)
+  const mk = metricOf(ctx?.metric?.())
+  const lines = linesOf(mode, big, mk)
   const c = cache[mode]
   const bar = `<div class="lbc-bar">
     ${big ? `<button type="button" class="lbc-back" data-lbc-close>← ${T('Back', 'Volver')}</button>` : ''}
-    <span class="lbc-title">${T('Performance', 'Rendimiento')}</span>
+    <span class="lbc-title">${T(mk.label[0], mk.label[1])}</span>
     <span class="lbc-span">${T('All time', 'Todo el tiempo')}</span>
     ${big ? '' : `<button type="button" class="lbc-expand" data-lbc-open title="${esc(T('Expand', 'Ampliar'))}" aria-label="${esc(T('Expand the chart', 'Ampliar el gráfico'))}">⤢</button>`}
   </div>`
@@ -137,14 +175,15 @@ function chartHtml(mode, width, height, big) {
   const L = 46, R = AR * 2 + 12, Tp = 10 + AR, B = 22 + (big ? 0 : 0)
   const pts = lines.flatMap(l => l.pts)
   const t0 = Math.min(...pts.map(p => p[0])), t1 = Math.max(...pts.map(p => p[0]))
-  let lo = Math.min(0, ...pts.map(p => p[1])), hi = Math.max(0, ...pts.map(p => p[1]))
+  const vals = pts.map(p => p[1])
+  let lo = Math.min(...vals, mk.zero ? 0 : Infinity), hi = Math.max(...vals, mk.zero ? 0 : -Infinity)
   const pad = Math.max(0.5, (hi - lo) * 0.06); lo -= pad; hi += pad
   const x = (t) => L + (t1 > t0 ? (t - t0) / (t1 - t0) : 1) * (W - L - R)
   const y = (v) => Tp + (hi - v) / (hi - lo) * (H - Tp - B)
   const step = niceStep((hi - lo) / Math.max(3, Math.round(H / 55)))
   const ticks = []
   for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) ticks.push(+v.toFixed(6))
-  const grid = ticks.map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" class="${Math.abs(v) < 1e-9 ? 'lbc-zero' : 'lbc-grid'}"/><text x="${L - 6}" y="${(y(v) + 3.5).toFixed(1)}" class="lbc-ax" text-anchor="end">${fmtPct(v)}</text>`).join('')
+  const grid = ticks.map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" class="${Math.abs(v) < 1e-9 ? 'lbc-zero' : 'lbc-grid'}"/><text x="${L - 6}" y="${(y(v) + 3.5).toFixed(1)}" class="lbc-ax" text-anchor="end">${fmtVal(v, mk)}</text>`).join('')
   const xl = `<text x="${L}" y="${H - 6}" class="lbc-ax">${esc(fmtDay(t0))}</text><text x="${W - R}" y="${H - 6}" class="lbc-ax" text-anchor="end">${esc(fmtDay(t1))}</text>`
   const on = focus && lines.some(l => l.key === focus) ? focus : null
   const d = (p) => p.map(([t, v], i) => `${i ? 'L' : 'M'}${x(t).toFixed(1)},${y(v).toFixed(1)}`).join('')
@@ -170,10 +209,10 @@ function chartHtml(mode, width, height, big) {
       ${AR < 8 ? '' : `<text x="${cx.toFixed(1)}" y="${(cy + AR * 0.36).toFixed(1)}" class="lbc-av-t" style="font-size:${Math.round(AR * 0.95)}px" text-anchor="middle">${esc(av.text ?? '')}</text>`}
       ${av.url ? `<image href="${esc(av.url)}" x="${(cx - AR).toFixed(1)}" y="${(cy - AR).toFixed(1)}" width="${AR * 2}" height="${AR * 2}" preserveAspectRatio="xMidYMid slice" onerror="this.remove()" clip-path="url(#${id}-${i})"/>` : ''}
       <circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${AR}" fill="none" stroke="${l.color}" stroke-width="2"/>
-      <title>${esc(l.name)} ${fmtPct(l.pts.at(-1)[1])}</title>
+      <title>${esc(l.name)} ${fmtVal(l.pts.at(-1)[1], mk)}</title>
     </g>`
   }).join('')
-  const legend = lines.map(l => `<button type="button" class="lbc-leg${l.key === on ? ' on' : ''}" data-lbc-focus="${esc(l.key)}" aria-pressed="${l.key === on}"><i style="background:${l.color}"></i><span class="notranslate">${esc(l.name)}</span><b class="${l.pts.at(-1)[1] >= 0 ? 'pos' : 'neg'}">${fmtPct(l.pts.at(-1)[1])}</b></button>`).join('')
+  const legend = lines.map(l => `<button type="button" class="lbc-leg${l.key === on ? ' on' : ''}" data-lbc-focus="${esc(l.key)}" aria-pressed="${l.key === on}"><i style="background:${l.color}"></i><span class="notranslate">${esc(l.name)}</span><b class="${l.pts.at(-1)[1] >= 0 ? 'pos' : 'neg'}">${fmtVal(l.pts.at(-1)[1], mk)}</b></button>`).join('')
   const more = !big && (ctx.rows(mode) ?? []).length > TOP ? `<span class="lbc-more">${T(`Top ${TOP} of the board`, `Top ${TOP} del tablero`)}</span>` : ''
   return `<div class="lbc${big ? ' lbc-big' : ''}${on ? ' has-focus' : ''}" data-t0="${t0}" data-t1="${t1}" data-l="${L}" data-r="${R}" data-w="${W}">
     ${bar}
@@ -204,6 +243,15 @@ function wire(root, mode) {
 }
 function repaintAll() { for (const m of Object.keys(cache)) repaint(m) }
 
+/**
+ * Redraw every chart without re-fetching: src/main.js calls this when the board's sort changes,
+ * because the sort chooses the metric. All three metrics come down in one round of /lb-series,
+ * so switching between them is a repaint, never a request. A board re-render would refill the
+ * inline slots on its own (the MutationObserver), but the full-screen chart hangs off the body
+ * and is not part of any board, so it would otherwise keep showing the old metric.
+ */
+export function lbChartRepaint() { repaintAll() }
+
 function move(e, mode) {
   const ch = e.target.closest?.('.lbc')
   const svg = ch?.querySelector('svg')
@@ -214,10 +262,11 @@ function move(e, mode) {
   const sx = (e.clientX - rc.left) / rc.width * W
   if (sx < L || sx > W - R) { tip.style.display = 'none'; cross.style.display = 'none'; return }
   const t = t0 + (sx - L) / (W - L - R) * (t1 - t0)
-  const rows = (linesOf(mode, ch.classList.contains('lbc-big')) ?? []).map(l => ({ l, v: valueAt(l.pts, t) })).filter(r => r.v != null).sort((a, b) => b.v - a.v)
+  const mk = metricOf(ctx?.metric?.())
+  const rows = (linesOf(mode, ch.classList.contains('lbc-big'), mk) ?? []).map(l => ({ l, v: valueAt(l.pts, t) })).filter(r => r.v != null).sort((a, b) => b.v - a.v)
   if (!rows.length) return
   cross.setAttribute('x1', sx); cross.setAttribute('x2', sx); cross.style.display = ''
-  tip.innerHTML = `<div class="lbc-tip-t">${esc(fmtWhen(t))}</div>` + rows.map(r => `<div${r.l.key === focus ? ' class="on"' : ''}><i style="background:${r.l.color}"></i><span class="notranslate">${esc(r.l.name)}</span><b>${fmtPct(r.v)}</b></div>`).join('')
+  tip.innerHTML = `<div class="lbc-tip-t">${esc(fmtWhen(t))}</div>` + rows.map(r => `<div${r.l.key === focus ? ' class="on"' : ''}><i style="background:${r.l.color}"></i><span class="notranslate">${esc(r.l.name)}</span><b>${fmtVal(r.v, mk)}</b></div>`).join('')
   tip.style.display = 'block'
   const plot = ch.querySelector('.lbc-plot'), px = e.clientX - plot.getBoundingClientRect().left
   tip.style.left = Math.max(0, Math.min(plot.clientWidth - tip.offsetWidth, px + (px > plot.clientWidth / 2 ? -tip.offsetWidth - 12 : 12))) + 'px'

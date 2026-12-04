@@ -232,7 +232,7 @@ import {
   paperSlotKnown, paperSaveFailed, PAPER_MAX_ACCTS, paperPeek, paperStoreKey, paperReload, setPaperTickGate,
   paperAcctBot, setPaperReadOnly, setPaperRemote, setPaperVisit, paperVisiting, PAPER_VISIT,
 } from './paper.js'
-import { initLbChart, lbChartSlot } from './lbchart.js'
+import { initLbChart, lbChartSlot, lbChartRepaint } from './lbchart.js'
 import { startPaperSync, hasPaper } from './papersync.js'
 import { createPaperBots } from './paperbots.js'
 import { renderAnalysis, analysisShow } from './analysis.js'
@@ -23119,20 +23119,23 @@ window.__lbSort = function(by) {
   else _lbSortBy = by
   try { _mobVRenderContent() } catch {}
   try { if (!_isMobView()) renderLeaderboard() } catch {}
+  try { lbChartRepaint() } catch {}
 }
 window._mobVLbSort = function(by) {
   // Pressing the key you are already on flips the direction, which is what a sort control does
   // everywhere else in this app (see the orders sort).
-  if (_lbSortBy === by) { _lbSortDir = -_lbSortDir; _mobVRenderContent(); return }
+  if (_lbSortBy === by) { _lbSortDir = -_lbSortDir; _mobVRenderContent(); try { lbChartRepaint() } catch {} ; return }
   _lbSortBy = by
   const el = document.getElementById('mobVContent')
   if (!el) return
   // The sort chips are shared by both boards. This always rebuilt the REAL board,
   // so tapping "Net PnL" while on the Paper board replaced the paper rows with the
   // real accounts. Re-render whichever board is actually showing.
-  if (_lbMode === 'popular') { el.innerHTML = _lbKnownMobHtml(); return }
-  if (_lbMode === 'paper') el.innerHTML = _lbPaperHtml()
+  if (_lbMode === 'popular') el.innerHTML = _lbKnownMobHtml()
+  else if (_lbMode === 'paper') el.innerHTML = _lbPaperHtml()
   else if (_mobVLbResults.length) el.innerHTML = _mobVBuildLbHtml(_mobVLbResults)
+  // The metric changed, so the chart has to be redrawn even where the board above it did not.
+  try { lbChartRepaint() } catch {}
 }
 
 // Sanitize a leaderboard display name EXACTLY as the server does — the signature covers the
@@ -23355,6 +23358,11 @@ initLbChart({
   // The dev PIN, as the board itself sends it: hidden rows are on a dev's board, so their lines too.
   headers: () => _lbAuthHeaders() ?? {},
   rows: (mode) => _lbChartRows[mode] ?? [],
+  // Which metric to draw: the board's own sort. "the chart is not changing based on the type of
+  // sort selected (roe, net pnl, value)" -- it only ever drew return, so sorting by Net PnL
+  // showed percentages, and on a board whose accounts all fit (Real has five, the chart draws
+  // ten) re-sorting changed nothing visible at all.
+  metric: () => _lbSortBy,
   // The picture, over the letter avatar the board shows when there is none.
   avatar: (r) => {
     const letters = (String(r.name ?? '').replace(/[^\p{L}\p{N}]/gu, '').slice(0, 2) || '?').toUpperCase()
