@@ -14,6 +14,7 @@ import { spawn } from 'node:child_process'
 import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 
 const srv = fs.readFileSync('server.js', 'utf8').replace(/\r\n/g, '\n')
 const guard = fs.readFileSync('strategies/_orphanguard.js', 'utf8').replace(/\r\n/g, '\n')
@@ -56,7 +57,11 @@ t('a handler that hangs does not keep it trading', guard.includes('setTimeout(()
 t('and it never keeps a finished bot alive', guard.includes('timer.unref()'))
 
 console.log('\n-- and it actually works: a SIGKILLed parent, which no handler can survive --')
-{
+// Not on Windows: there libuv puts a non-detached child in its parent's job object, which kills
+// it with the parent, so the orphan this guards against cannot be made — "without it" would read
+// as the bug not reproducing. The server is Linux, and CI (Linux) runs this part.
+if (process.platform === 'win32') console.log('  SKIP on Windows: a child dies with its parent here, so there is no orphan to reproduce')
+else {
   const dir = mkdtempSync(join(tmpdir(), 'orphan-'))
   // A "bot": writes to a FILE, not to a pipe back to the parent. With a pipe it would die of
   // EPIPE when the parent went, which looks like the guard working and is not.
@@ -67,7 +72,7 @@ console.log('\n-- and it actually works: a SIGKILLed parent, which no handler ca
   writeFileSync(join(dir, 'parent.mjs'), `
     import { spawn } from 'node:child_process'
     import { openSync } from 'node:fs'
-    const g = process.argv.includes('--no-guard') ? [] : ['--import', ${JSON.stringify(process.cwd() + '/strategies/_orphanguard.js')}]
+    const g = process.argv.includes('--no-guard') ? [] : ['--import', ${JSON.stringify(pathToFileURL(join(process.cwd(), 'strategies/_orphanguard.js')).href)}]
     const out = openSync(${JSON.stringify(join(dir, 'child.log'))}, 'a')
     const c = spawn('node', [...g, ${JSON.stringify(join(dir, 'bot.mjs'))}], { stdio: ['ignore', out, out], env: { ...process.env } })
     console.log('PID=' + c.pid)
