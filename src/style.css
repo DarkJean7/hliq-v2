@@ -42,6 +42,7 @@
   --green:    var(--pos);
   --red:      var(--neg);
   --yellow:   var(--warn);
+  --orange:   var(--warn);   /* used across the app (Pause, paused) and never defined: it painted nothing */
   --card-glow: none;
 }
 
@@ -8967,3 +8968,16 @@ html.has-bg-image .oc-card { background: color-mix(in oklch, var(--panel) 88%, #
 /* Desktop Strats in All Accounts: the running bots of every wallet, each with Stop (main.js _deskAllAcctBotsPaint). */
 .desk-aa-bots { margin: 0 0 14px; padding: 14px 16px 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel, var(--bg2)); }
 .desk-aa-bots .mob-v-row { padding-left: 0; padding-right: 0; }
+
+/* All Accounts running bots, grouped by wallet (main.js _allAcctRunningHtml). */
+.aa-wallet { border: 1px solid var(--border2, var(--border)); border-radius: 10px; background: var(--panel-2, var(--bg3)); padding: 8px 10px 4px; margin-bottom: 10px; }
+.aa-wallet-h { display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 700; color: var(--accent); margin-bottom: 4px; }
+.aa-wallet-n { color: var(--muted); font-weight: 600; font-family: var(--font-mono, monospace); }
+.aa-nokey { margin-left: auto; font-size: 10.5px; font-weight: 600; color: var(--orange); }
+.aa-bot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 7px 0; border-top: 1px solid var(--border); }
+.aa-wallet-h + .aa-bot { border-top: none; }
+.aa-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+.aa-bot-name { font-size: 13px; font-weight: 700; color: var(--fg); }
+.aa-paused { font-size: 10px; color: var(--orange); font-weight: 600; }
+.aa-bot-btns { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.aa-bot-btns button[disabled] { opacity: .4; cursor: not-allowed; }

@@ -9662,7 +9662,7 @@ async function loadAllAccountsDashboard() {
     // Refresh the mobile view once bot status lands: the Strats badge counts from it, and
     // the Strats tab lists the running bots.
     if (_isMobView()) _mobVRenderContent()
-    _deskAllAcctBotsPaint()
+    _aaBotsRepaint()
   }).catch(() => {})
   setMultiAcctStrict(true)   // any unrouted signed action now throws instead of mis-signing
 
@@ -28892,47 +28892,86 @@ function _mobToggleSizeMode(inputId, coinId, btn) {
 // running bots ABOVE the launch UI instead of choosing between them.
 function _mobVRenderAllAcctStrats(el) { el.innerHTML = `<div style="padding:14px 12px calc(90px + env(safe-area-inset-bottom))">${_allAcctRunningHtml()}</div>` }
 
+// "make interactions with strats easier in 'all accounts' and similar to single accounts": the
+// running list, grouped by wallet, each bot with the controls a single account gives it —
+// Restart, Pause/Resume, Stop, Logs — acting as THAT wallet (its own agent key, via the address
+// in the body). Paused state comes from each wallet's /api/status (our server, not Hyperliquid's
+// budget). It repaints in place (.aa-bots), never the whole tab: on the phone the launch form sits
+// below it and a full repaint would wipe what is half-typed there.
+const _aaDetail = {}      // addr (lower) → that wallet's /api/status answer
+let _aaDetailAt = 0, _aaDetailBusy = false
+async function _aaDetailLoad(force = false) {
+  if (_aaDetailBusy || (!force && Date.now() - _aaDetailAt < 15_000)) return
+  const addrs = Object.entries(_maBotStatus || {}).filter(([a, b]) => Array.isArray(b) && b.length && _isRealAddr(a)).map(([a]) => a)
+  _aaDetailAt = Date.now()
+  if (!addrs.length) return
+  _aaDetailBusy = true
+  try {
+    await Promise.all(addrs.map(async a => {
+      try { const s = await serverFetch('/api/status?address=' + encodeURIComponent(a)); if (s && typeof s === 'object' && !s.error) _aaDetail[a.toLowerCase()] = s } catch {}
+    }))
+  } finally { _aaDetailBusy = false }
+  _aaBotsRepaint()
+}
+const _aaPaused = (addr, type, inst) => _aaDetail[addr.toLowerCase()]?._paused?.[`${type}:${inst ?? ''}`] === true
+
 function _allAcctRunningHtml() {
   const labels = _BOT_LABELS
   const wallets  = _maLoad()
   const hidden   = _maHiddenLoad()
   const labelFor = a => wallets.find(w => w.addr.toLowerCase() === a.toLowerCase())?.label || (a.slice(0, 6) + '…' + a.slice(-4))
-  const rows = []
+  const groups = []
   for (const [addr, bots] of Object.entries(_maBotStatus || {})) {
     if (!Array.isArray(bots) || !bots.length || hidden.has(addr)) continue
     if (!wallets.some(w => w.addr.toLowerCase() === addr.toLowerCase())) continue
-    for (const bot of bots) {
-      const [type, ...rest] = String(bot).split(':')
-      rows.push({ addr, label: labelFor(addr), type, inst: rest.join(':') })
-    }
+    const rows = bots.map(bot => { const [type, ...rest] = String(bot).split(':'); return { type, inst: rest.join(':') } })
+      .sort((a, b) => a.type.localeCompare(b.type) || a.inst.localeCompare(b.inst))
+    groups.push({ addr, label: labelFor(addr), rows, key: !!_agentKeyGet(addr) })
   }
-  rows.sort((a, b) => a.label.localeCompare(b.label) || a.type.localeCompare(b.type))
+  groups.sort((a, b) => a.label.localeCompare(b.label))
+  queueMicrotask(() => _aaDetailLoad())
+  const n = groups.reduce((s, g) => s + g.rows.length, 0)
+  const sb = 'padding:5px 9px;border-radius:7px;font-size:11px;font-weight:700;cursor:pointer;touch-action:manipulation;white-space:nowrap'
+  const q = (s) => esc(String(s)).replace(/'/g, '&#39;')
+  const row = (g, r) => {
+    const paused = _aaPaused(g.addr, r.type, r.inst)
+    const a = `'${q(r.type)}','${q(r.inst)}','${q(g.addr)}',this`
+    const dis = g.key ? '' : ' disabled title="' + esc(_T('No agent key for this wallet on this device', 'Sin clave de agente para esta cartera en este dispositivo')) + '"'
+    return `
+      <div class="aa-bot" data-aa-bot="${esc(g.addr)}|${esc(r.type)}|${esc(r.inst)}"${paused ? ' data-paused' : ''}>
+        <span class="aa-dot" style="background:${paused ? 'var(--orange)' : 'var(--green)'}"></span>
+        <span class="aa-bot-name">${esc(labels[r.type] || r.type)}${r.inst ? ` · ${esc(r.inst)}` : ''}${paused ? ` <span class="aa-paused">${_T('paused', 'en pausa')}</span>` : ''}</span>
+        <span class="aa-bot-btns">
+          <button${dis} data-aa-act="restart" onclick="window._allAcctBotAct('restart',${a})" style="${sb};border:1px solid var(--accent);background:transparent;color:var(--accent)">⟳ ${_T('Restart', 'Reiniciar')}</button>
+          ${paused
+            ? `<button${dis} data-aa-act="resume" onclick="window._allAcctBotAct('resume',${a})" style="${sb};border:1px solid var(--green);background:transparent;color:var(--green)">▶ ${_T('Resume', 'Reanudar')}</button>`
+            : `<button${dis} data-aa-act="pause" onclick="window._allAcctBotAct('pause',${a})" style="${sb};border:1px solid var(--orange);background:transparent;color:var(--orange)">⏸ ${_T('Pause', 'Pausar')}</button>`}
+          <button data-aa-stop="${esc(g.addr)}|${esc(r.type)}|${esc(r.inst)}" onclick="window._allAcctBotAct('stop',${a})" style="${sb};border:none;background:var(--red);color:#fff">■ ${_T('Stop', 'Detener')}</button>
+          <button onclick="window._mobShowStratLogs('${q(r.type)}','${q(r.inst)}','${q(g.addr)}')" style="${sb};border:1px solid var(--border2);background:transparent;color:var(--muted);font-weight:600">Logs</button>
+        </span>
+      </div>`
+  }
   // The old copy told the user to switch to a single account to start a bot. That is no
   // longer true — the launch UI below arms on whichever account the picker names.
-  return `
-    <div style="font-size:16px;font-weight:700;margin-bottom:3px">${_T('Running Bots · All Accounts', 'Bots activos · Todas las cuentas')}</div>
-    <div style="font-size:11.5px;color:var(--muted);margin-bottom:14px;line-height:1.5">${
-      _T('Every bot running across the accounts in this view.', 'Todos los bots activos en las cuentas de esta vista.')}</div>
-    ${rows.length ? rows.map(r => `
-      <div class="mob-v-row" style="align-items:center">
-        <span style="width:9px;height:9px;border-radius:50%;background:var(--green);flex-shrink:0;margin-right:11px;box-shadow:0 0 6px var(--green)"></span>
-        <div class="mob-v-row-info">
-          <div class="mob-v-row-name">${esc(labels[r.type] || r.type)}${r.inst ? ` · ${esc(r.inst)}` : ''}</div>
-          <div class="mob-v-row-sub"><span class="notranslate" style="color:var(--accent)">${esc(r.label)}</span></div>
-        </div>
-        <button class="mob-v-setting-btn" onclick="window._mobShowStratLogs('${esc(r.type)}','${esc(r.inst)}','${esc(r.addr)}')">Logs</button>
-        <button class="mob-v-setting-btn" data-aa-stop="${esc(r.addr)}|${esc(r.type)}|${esc(r.inst)}" style="margin-left:6px;background:var(--red);color:#fff;border-color:var(--red)"
-          onclick="window._allAcctStopBot('${esc(r.type)}','${esc(r.inst)}','${esc(r.addr)}',this)">■ ${_T('Stop', 'Detener')}</button>
+  return `<div class="aa-bots">
+    <div style="font-size:16px;font-weight:700;margin-bottom:3px">${_T('Running Bots · All Accounts', 'Bots activos · Todas las cuentas')}${n ? ` <span style="color:var(--muted);font-weight:600;font-size:13px">${n}</span>` : ''}</div>
+    <div style="font-size:11.5px;color:var(--muted);margin-bottom:12px;line-height:1.5">${
+      _T('Every bot running across the accounts in this view. Each one is controlled as its own wallet.', 'Todos los bots activos en las cuentas de esta vista. Cada uno se controla como su propia cartera.')}</div>
+    ${groups.length ? groups.map(g => `
+      <div class="aa-wallet">
+        <div class="aa-wallet-h"><span class="notranslate">${esc(g.label)}</span><span class="aa-wallet-n">${g.rows.length}</span>${g.key ? '' : `<span class="aa-nokey">${_T('no agent key here — Stop only', 'sin clave aquí — solo Detener')}</span>`}</div>
+        ${g.rows.map(r => row(g, r)).join('')}
       </div>`).join('') : `<div class="mob-v-empty">${
-        _T('No bots running on any account in this view.', 'Ningún bot activo en las cuentas de esta vista.')}</div>`}`
+        _T('No bots running on any account in this view.', 'Ningún bot activo en las cuentas de esta vista.')}</div>`}
+  </div>`
 }
 
-// All Accounts: stop a bot on whichever wallet runs it. This browser holds each wallet's agent
-// key, so the stop is signed as THAT wallet — the address goes in the body and serverFetch
-// logs in with its own key (_ensureBotToken). state.addr is the "__all_accounts__" sentinel
-// here and is never used; a wallet with no key on this device is told so, not sent unsigned.
-async function _allAcctStopBot(type, inst, addr, btn) {
-  if (!_isRealAddr(addr)) return
+// All Accounts: act on a bot as whichever wallet runs it. This browser holds each wallet's agent
+// key, so the request is signed as THAT wallet — the address goes in the body and serverFetch
+// logs in with its own key (_ensureBotToken). state.addr is the "__all_accounts__" sentinel here
+// and is never used; a wallet with no key on this device is told so, not sent unsigned.
+async function _allAcctBotAct(action, type, inst, addr, btn) {
+  if (!_isRealAddr(addr) || !['stop', 'pause', 'resume', 'restart'].includes(action)) return
   const who = _maLoad().find(w => w.addr.toLowerCase() === addr.toLowerCase())?.label || (addr.slice(0, 6) + '…' + addr.slice(-4))
   const name = (_BOT_LABELS[type] || type) + (inst ? ' · ' + inst : '')
   if (!_agentKeyGet(addr)) {
@@ -28940,30 +28979,45 @@ async function _allAcctStopBot(type, inst, addr, btn) {
       `${who} no tiene clave de agente en este dispositivo, así que sus bots no se pueden controlar desde aquí. Añade su clave en Ajustes, o deténlo desde el dispositivo que la tiene.`))
     return
   }
-  if (!await _appConfirm({ title: _T('Stop this bot?', '¿Detener este bot?'), body: `${name} — ${who}`, confirmText: _T('Stop', 'Detener'), danger: true })) return
+  if (action === 'stop' && !await _appConfirm({ title: _T('Stop this bot?', '¿Detener este bot?'), body: `${name} — ${who}`, confirmText: _T('Stop', 'Detener'), danger: true })) return
+  const was = btn?.innerHTML
   if (btn) { btn.disabled = true; btn.textContent = '…' }
+  const verb = { stop: _T('stop', 'detener'), pause: _T('pause', 'pausar'), resume: _T('resume', 'reanudar'), restart: _T('restart', 'reiniciar') }[action]
   try {
-    const r = await serverFetch('/api/stop', {
+    const r = await serverFetch('/api/' + action, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ type, address: addr, instance: inst ?? '' }),
     })
-    if (r?.ok === false) { _appAlert(_T('Could not stop: ', 'No se pudo detener: ') + (r.error || '')); if (btn) { btn.disabled = false; btn.textContent = '■ ' + _T('Stop', 'Detener') }; return }
-    const k = Object.keys(_maBotStatus).find(a => a.toLowerCase() === addr.toLowerCase())
-    if (k) _maBotStatus[k] = _maBotStatus[k].filter(b => b !== (inst ? `${type}:${inst}` : type))
+    if (r?.ok === false) { _appAlert(_T(`Could not ${verb}: `, `No se pudo ${verb}: `) + (r.error || '')); if (btn) { btn.disabled = false; btn.innerHTML = was }; return }
+    const a = addr.toLowerCase(), k = `${type}:${inst ?? ''}`
+    if (action === 'stop') {
+      const key = Object.keys(_maBotStatus).find(x => x.toLowerCase() === a)
+      if (key) _maBotStatus[key] = _maBotStatus[key].filter(b => b !== (inst ? `${type}:${inst}` : type))
+    } else if (action === 'pause' || action === 'resume') {
+      const d = (_aaDetail[a] ??= {}); d._paused = { ...(d._paused ?? {}) }
+      if (action === 'pause') d._paused[k] = true; else delete d._paused[k]
+    }
     _allAcctBotsRefresh()
-    _botStatusMine().then(s => { _maBotStatus = s ?? {}; _allAcctBotsRefresh() }).catch(() => {})
+    _botStatusMine().then(s => { _maBotStatus = s ?? {}; _allAcctBotsRefresh(); _aaDetailLoad(true) }).catch(() => {})
   } catch {
     _appAlert('Server unreachable.')
-    if (btn) { btn.disabled = false; btn.textContent = '■ ' + _T('Stop', 'Detener') }
+    if (btn) { btn.disabled = false; btn.innerHTML = was }
   }
 }
-window._allAcctStopBot = _allAcctStopBot
+window._allAcctBotAct = _allAcctBotAct
+window._allAcctStopBot = (type, inst, addr, btn) => _allAcctBotAct('stop', type, inst, addr, btn)
 
 // Repaint every place the cross-account list is shown: the cards' bot pills, the phone's
-// Strats tab, and the desktop Strats tab (which had no All Accounts list at all).
+// Strats tab, and the desktop Strats tab — the list itself, in place.
 function _allAcctBotsRefresh() {
   try { _syncAllAcctCards() } catch {}
-  if (_isMobView()) { if (_mobVActiveTab === 'strategies') _mobVRenderContent() }
+  _aaBotsRepaint()
+  if (_isMobView() && _mobVActiveTab === 'strategies' && !document.querySelector('#mobileView .aa-bots')) _mobVRenderContent()
+}
+function _aaBotsRepaint() {
+  if (!state.isAllAccounts) { _deskAllAcctBotsPaint(); return }
+  const html = _allAcctRunningHtml()
+  document.querySelectorAll('.aa-bots').forEach(el => { el.outerHTML = html })
   _deskAllAcctBotsPaint()
 }
 function _deskAllAcctBotsPaint() {
@@ -28971,7 +29025,7 @@ function _deskAllAcctBotsPaint() {
   if (!el) return
   if (!state.isAllAccounts) { el.style.display = 'none'; el.innerHTML = ''; return }
   el.style.display = ''
-  el.innerHTML = _allAcctRunningHtml()
+  if (!el.querySelector('.aa-bots')) el.innerHTML = _allAcctRunningHtml()
 }
 
 // Read a "--flag value" pair out of a persisted bot's launch args.
@@ -31256,6 +31310,7 @@ function _mobVRenderStrategies(el) {
 
   el.innerHTML = `<div style="padding:4px 0 80px">
     ${state.isAllAccounts ? _stratAcctPickerHtml() : ''}
+    ${state.isAllAccounts ? `<div style="padding:12px 12px 4px">${_allAcctRunningHtml()}</div>` : ''}
     <div class="mob-v-setting-group" style="margin-bottom:14px">
       <div class="mob-v-setting-row" style="flex-direction:column;align-items:stretch;gap:8px">
         <div style="display:flex;justify-content:space-between;align-items:center">
@@ -31298,7 +31353,6 @@ function _mobVRenderStrategies(el) {
       <button onclick="window.__openBotSubmissions()" style="width:100%;padding:9px;border-radius:9px;border:1px dashed var(--border2);background:transparent;color:var(--fg-2);font-size:12px;font-weight:700;cursor:pointer">${
         _T('Bot submissions', 'Bots enviados')}</button>
     </div>` : ''}
-    ${state.isAllAccounts ? `<div style="padding:16px 12px 0">${_allAcctRunningHtml()}</div>` : ''}
     <div style="padding:10px 12px 0">${_devBotsHtml()}</div>
   </div>`
 

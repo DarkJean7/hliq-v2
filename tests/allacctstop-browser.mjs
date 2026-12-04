@@ -42,7 +42,9 @@ async function run(label, opts) {
   console.log(`\n-- ${label} --`)
   // What the server is running, per wallet; a stop takes it off.
   const running = { [A.toLowerCase()]: ['grid:HYPE'], [B.toLowerCase()]: ['dca'], [C.toLowerCase()]: ['trend'] }
-  const stops = [], logins = []
+  const stops = [], logins = [], acts = []
+  // Bot's DCA starts paused; pause/resume move it, as the server would.
+  const paused = { [B.toLowerCase()]: { 'dca:': true } }
   const browser = await chromium.launch()
   const ctx = await browser.newContext(opts)
   try { await ctx.routeWebSocket(/hyperliquid/i, ws => ws.close()) } catch {}
@@ -54,6 +56,14 @@ async function run(label, opts) {
     if (path === '/api/status/all') { const want = (u.searchParams.get('addrs') || '').split(','); return j(Object.fromEntries(Object.entries(running).filter(([a]) => want.includes(a)))) }
     if (path === '/api/auth/nonce') return j({ nonce: 'n1' })
     if (path === '/api/auth/login') { logins.push(String(b.address).toLowerCase()); return j({ token: 'tok-' + String(b.address).toLowerCase(), exp: Date.now() + 3600e3 }) }
+    if (path === '/api/status') { const a = String(u.searchParams.get('address')).toLowerCase(); return j({ _paused: { ...(paused[a] ?? {}) }, _instances: {}, _configs: {} }) }
+    if (path === '/api/pause' || path === '/api/resume' || path === '/api/restart') {
+      const act = path.slice(5), a = String(b.address).toLowerCase(), k = `${b.type}:${b.instance ?? ''}`
+      acts.push({ act, ...b, auth: route.request().headers().authorization ?? null })
+      if (act === 'pause') (paused[a] ??= {})[k] = true
+      if (act === 'resume' && paused[a]) delete paused[a][k]
+      return j({ ok: true })
+    }
     if (path === '/api/stop') {
       stops.push({ ...b, auth: route.request().headers().authorization ?? null })
       const a = String(b.address).toLowerCase()
@@ -92,6 +102,30 @@ async function run(label, opts) {
   await until('the running list', async () => (await rows()).length === 3, 30000)
   const r0 = await rows()
   ok(`${label}: every wallet's running bot is listed, each with Stop`, r0.length === 3 && r0.some(r => r.startsWith(A + '|grid|HYPE')) && r0.some(r => r.startsWith(B + '|dca|')) && r0.some(r => r.startsWith(C + '|trend|')), r0)
+
+  // "similar to single accounts": grouped by wallet; Restart, Pause/Resume, Stop, Logs on each.
+  await until('the paused state', () => p.evaluate(({ s, B }) => !!document.querySelector(`${s} [data-aa-bot^="${B}|dca"][data-paused]`), { s: scope, B }))
+  const shape = await p.evaluate(({ s, A, B, C }) => {
+    const el = document.querySelector(s), bot = (x) => el.querySelector(`[data-aa-bot^="${x}"]`)
+    const acts = (x) => [...bot(x).querySelectorAll('button')].map(b => (b.dataset.aaAct || (b.dataset.aaStop ? 'stop' : b.textContent.trim().toLowerCase())) + (b.disabled ? '-off' : ''))
+    return { wallets: [...el.querySelectorAll('.aa-wallet-h .notranslate')].map(x => x.textContent),
+      main: acts(A + '|grid|HYPE'), bot: acts(B + '|dca'), cold: acts(C + '|trend'),
+      botPaused: /paused/.test(bot(B + '|dca').textContent), coldNote: /no agent key/.test(el.querySelector(`[data-aa-bot^="${C}"]`).closest('.aa-wallet').textContent) }
+  }, { s: scope, A, B, C })
+  ok(`${label}: grouped by wallet, each bot with Restart, Pause/Resume, Stop and Logs; a keyless wallet can only Stop`, shape, {
+    wallets: ['Bot', 'Cold', 'Main'], main: ['restart', 'pause', 'stop', 'logs'], bot: ['restart', 'resume', 'stop', 'logs'], cold: ['restart-off', 'pause-off', 'stop', 'logs'], botPaused: true, coldNote: true })
+  await p.click(`${scope} [data-aa-bot^="${A}|grid|HYPE"] [data-aa-act="pause"]`)
+  await until('the pause', () => acts.length === 1)
+  ok(`${label}: Pause goes to that wallet, as that wallet, by instance`, acts[0], { act: 'pause', type: 'grid', address: A, instance: 'HYPE', auth: 'Bearer tok-' + A.toLowerCase() })
+  await until('it shows paused', () => p.evaluate(({ s, A }) => !!document.querySelector(`${s} [data-aa-bot^="${A}|grid|HYPE"][data-paused] [data-aa-act="resume"]`), { s: scope, A }))
+  ok(`${label}: the row turns paused, with Resume`, true)
+  await p.click(`${scope} [data-aa-bot^="${B}|dca"] [data-aa-act="resume"]`)
+  await until('the resume', () => acts.length === 2)
+  ok(`${label}: Resume, as the other wallet`, acts[1]?.act === 'resume' && acts[1].address === B && acts[1].auth === 'Bearer tok-' + B.toLowerCase(), acts[1])
+  await until('it shows running', () => p.evaluate(({ s, B }) => !!document.querySelector(`${s} [data-aa-bot^="${B}|dca"]:not([data-paused]) [data-aa-act="pause"]`), { s: scope, B }))
+  await p.click(`${scope} [data-aa-bot^="${A}|grid|HYPE"] [data-aa-act="restart"]`)
+  await until('the restart', () => acts.length === 3)
+  ok(`${label}: Restart, by instance, no confirm needed`, acts[2]?.act === 'restart' && acts[2].instance === 'HYPE' && acts[2].address === A, acts[2])
 
   // Cancel first: nothing is sent.
   await p.click(`${scope} [data-aa-stop^="${B}|dca"]`)
