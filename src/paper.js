@@ -69,6 +69,7 @@ function paperAcctSave(list) {
 }
 function extraKey(slot) { return PAPER_EXTRA_PREFIX + slot }
 export function paperSlotKnown(slot) {
+  if (slot === PAPER_VISIT) return !!_visit
   return slot === 'main' || slot === 'challenge' || paperAcctList().some(a => a.slot === slot)
 }
 /**
@@ -85,6 +86,20 @@ export function paperSlotKnown(slot) {
  * moves _slot to 'main' before erasing anything. It never needed this fallback, and no
  * fallback is worth a path that shows one account another account's money.
  */
+// ── a visited account (src/paperview.js) ───────────────────────────────────────
+// Someone else's paper account, opened the way a real wallet is visited. It lives in memory
+// only, under a slot no account can have: never saved, never synced (no store key), never
+// advanced or charged funding here — the owner's device and the server do that — and every
+// action on it is refused. setPaperVisit(store) puts it in place; null takes it away.
+export const PAPER_VISIT = '__visit__'
+let _visit = null
+export function setPaperVisit(store) {
+  _visit = store && typeof store === 'object' ? store : null
+  if (_slot === PAPER_VISIT) _s = null
+}
+export function paperVisiting() { return _slot === PAPER_VISIT && !!_visit }
+const VISIT_MSG = 'You are viewing someone else’s paper account — it is read-only.'
+
 function keyFor(slot) {
   if (PAPER_KEYS[slot]) return PAPER_KEYS[slot]
   return extraKey(slot)
@@ -96,7 +111,7 @@ export function paperSlot() { return _slot }
 export function setPaperSlot(slot) {
   const next = paperSlotKnown(slot) ? slot : 'main'
   if (next === _slot) return
-  if (_s) { try { localStorage.setItem(paperKey(), JSON.stringify(_s)) } catch {} }
+  if (_s && _slot !== PAPER_VISIT) { try { localStorage.setItem(paperKey(), JSON.stringify(_s)) } catch {} }
   _slot = next
   _s = null
 }
@@ -217,7 +232,7 @@ let _remote = null
 export function setPaperRemote(fn) { _remote = typeof fn === 'function' ? fn : null }
 const _send = (fn, args) => { try { _remote?.(_slot)?.({ fn, args }) } catch {} }
 export function setPaperReadOnly(fn) { _readOnly = typeof fn === 'function' ? fn : null }
-const _botLock = () => (_readOnly ? _readOnly(_slot) : null)
+const _botLock = () => (_slot === PAPER_VISIT ? VISIT_MSG : _readOnly ? _readOnly(_slot) : null)
 
 /** Every selectable paper account, in display order. */
 export function paperAccounts() {
@@ -306,6 +321,7 @@ let _s = null
 
 export function paperStore() {
   if (_s) return _s
+  if (_slot === PAPER_VISIT) { _s = { ...blank(), ...(_visit ?? {}) }; return _s }
   try {
     const raw = JSON.parse(localStorage.getItem(paperKey()) ?? 'null')
     if (raw && Number.isFinite(raw.balance) && Array.isArray(raw.positions)) {
@@ -333,6 +349,7 @@ export function paperSaveFailed() { return _saveFailed }
 export function clearPaperSaveFailed() { _saveFailed = false }
 
 export function paperSave() {
+  if (_slot === PAPER_VISIT) return true            // a visited account is never written
   try { localStorage.setItem(paperKey(), JSON.stringify(_s)); _saveFailed = false; return true }
   catch (e) { _saveFailed = true; return false }
 }
@@ -343,7 +360,7 @@ export function paperSave() {
 // while it holds the store's lease, the server otherwise. These three are what that needs.
 
 /** The store key a slot is saved under (the unit the server syncs and leases). */
-export function paperStoreKey(slot = _slot) { return keyFor(slot) }
+export function paperStoreKey(slot = _slot) { return slot === PAPER_VISIT ? null : keyFor(slot) }
 /**
  * Point the module at `slot` WITHOUT flushing the store in memory. setPaperSlot flushes first,
  * which is right in the app and wrong on the server: there the in-memory store belongs to the
@@ -358,6 +375,7 @@ let _tickGate = null
 export function setPaperTickGate(fn) { _tickGate = typeof fn === 'function' ? fn : null }
 
 export function paperReset() {
+  if (_slot === PAPER_VISIT) return paperStore()
   _s = blank()
   paperSave()
   return _s
@@ -536,6 +554,7 @@ export function paperFundingHistory() { return paperStore().funding ?? [] }
  * since waiting an hour to see it work is not a reasonable test.
  */
 export function paperAccrueFunding(force = false) {
+  if (_slot === PAPER_VISIT) return []
   const s = paperStore()
   const now = Date.now()
   const every = PAPER_COSTS.fundingHrs * 3600_000
@@ -994,6 +1013,7 @@ export function paperAdjustMargin(coin, usd, isAdd) {
  */
 export function paperTick() {
   // The server is advancing this store (the app has not got its lease yet): leave it be.
+  if (_slot === PAPER_VISIT) return []
   if (_tickGate && !_tickGate(paperKey())) return []
   const s = paperStore()
   const events = []

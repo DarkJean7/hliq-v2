@@ -98,7 +98,9 @@ console.log(nl + '-- the row’s three buttons all work now --')
 {
   const soc = grab(cli, 'function _lbPaperSocialHtml(r)')
   t('Visit opens your own account', soc.includes("window.__goPaper('${esc(r._slot)}')"))
-  t('and anyone else’s profile', soc.includes('window.__paperVisit(decodeURIComponent('))
+  // Anyone else's now opens in the whole app, read-only (src/paperview.js); the profile sheet is
+  // still what it falls back to while that account has nothing to visit yet.
+  t('and anyone else’s opens in the app, falling back to their profile', soc.includes('window.__paperVisitApp(decodeURIComponent(') && cli.includes('if (!d?.ok || !d.store) { window.__paperVisit(name); return }'))
   t('Copy trade really starts a follow', soc.includes("window.__lbCopyTrade('', decodeURIComponent('${enc}'), { paper: decodeURIComponent('${enc}') })"))
   t('behind the same paywall as a wallet copy', soc.includes('_stratsUnlocked()') && soc.includes('__subOpenPaywall()'))
   t('the "nothing to copy" message is gone', !soc.includes('there is nothing to copy'))

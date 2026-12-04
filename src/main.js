@@ -230,7 +230,7 @@ import {
   paperMark, paperOrder, paperCancelMany, paperCancel,
   paperAccounts, paperAcctCreate, paperAcctRename, paperAcctDelete, paperAcctName, paperAcctList,
   paperSlotKnown, paperSaveFailed, PAPER_MAX_ACCTS, paperPeek, paperStoreKey, paperReload, setPaperTickGate,
-  paperAcctBot, setPaperReadOnly, setPaperRemote,
+  paperAcctBot, setPaperReadOnly, setPaperRemote, setPaperVisit, paperVisiting, PAPER_VISIT,
 } from './paper.js'
 import { startPaperSync, hasPaper } from './papersync.js'
 import { createPaperBots } from './paperbots.js'
@@ -11252,6 +11252,7 @@ function _paperRefresh() {
 // app is closed. The app holds the lease on the account it is running and advances only that
 // one; the server advances the rest. Started for anyone who has ever used paper, and on entry.
 let _paperSync = null
+let _pvName = null, _pvTimer = null   // a paper account being visited (window.__paperVisitApp)
 // Bots on paper run on the server (src/paperbots.js). The accounts one runs on are the server's to
 // write — the app neither holds them nor advances them, and a person's own actions there are
 // sent (setPaperRemote). Refreshed with every status poll.
@@ -11296,6 +11297,12 @@ window.__goPaper = async function(which) {
   // account ('challenge'), and however many the user has made. Pass a slot to pick one;
   // omit to keep whatever is active. An unknown slot is ignored rather than obeyed, so a
   // stale link to a deleted account leaves you where you were. See setPaperSlot.
+  if (which !== PAPER_VISIT && (paperSlot() === PAPER_VISIT || _pvName)) {
+    // Leaving a visited account for one of this device's: back to the one it came from.
+    const back = (() => { try { return sessionStorage.getItem('hliq_pvisit_slot') } catch { return null } })()
+    _pvEnd()
+    if (!which) which = back && paperSlotKnown(back) ? back : 'main'
+  }
   if (which && paperSlotKnown(which)) { try { setPaperSlot(which) } catch {} }
   // Tear down whatever view is running so its pollers don't fight the paper one.
   if (liveTimer)         { clearInterval(liveTimer); liveTimer = null }
@@ -11317,7 +11324,7 @@ window.__goPaper = async function(which) {
   setActiveWallet(null)   // paper has no wallet
   resetLiveAccountValue()
   localStorage.setItem('walletAddr', PAPER_ADDR)
-  try { localStorage.setItem('hliq_paper_slot', paperSlot()) } catch {}   // restore the same paper account on reload
+  if (paperSlot() !== PAPER_VISIT) { try { localStorage.setItem('hliq_paper_slot', paperSlot()) } catch {} }   // restore the same paper account on reload
 
   document.getElementById('wsPanel')?.classList.remove('open')
   window._mobVCloseWalletSwitch?.()
@@ -11381,7 +11388,8 @@ window.__goPaper = async function(which) {
   }
   document.getElementById('loadingOverlay')?.classList.remove('active')
 
-  _paperToast('📝 Paper account — simulated funds, no real orders', 'success')
+  if (!paperVisiting()) _paperToast('📝 Paper account — simulated funds, no real orders', 'success')
+  _pvBanner()
 }
 
 /**
@@ -11416,6 +11424,7 @@ function _paperKindLabel(slot) {
 
 function _paperName(slot) {
   const s = slot ?? paperSlot()
+  if (s === PAPER_VISIT) return _pvName || 'Paper'
   if (s !== 'main' && s !== 'challenge') return paperAcctName(s) ?? 'Paper'
   let n = localStorage.getItem('hliq_paper_name')
   if (!n) {
@@ -11602,7 +11611,7 @@ window.__paperAcctDelete = async function(slot) {
  */
 let _paperSettleAt = 0
 async function _paperSettleCheck() {
-  if (!isPaper() || _hlLimited() || Date.now() - _paperSettleAt < 60_000) return
+  if (!isPaper() || paperVisiting() || _hlLimited() || Date.now() - _paperSettleAt < 60_000) return
   _paperSettleAt = Date.now()
   try {
     const events = await paperSettleOutcomes(async (outcome) => {
@@ -11637,7 +11646,7 @@ function _paperAlertFired(kind) {
 }
 
 function _paperRiskAlerts() {
-  if (!isPaper()) return
+  if (!isPaper() || paperVisiting()) return
   if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return
 
   const cooldownMs = Math.max(1, parseInt(localStorage.getItem('hliq_notif_cooldown_min') || '60')) * 60_000
@@ -23665,6 +23674,99 @@ window.__paperVisitClose = function() {
   if (ov) ov.style.display = 'none'
 }
 
+/**
+ * Visit a paper account in the whole app, read-only — the way a real wallet is visited.
+ * "make paper accounts visitable just like real accounts … full trade history public too".
+ *
+ * The account comes from /paper-view (src/paperview.js): its positions, orders, equity history
+ * and every trade, as its owner's store holds them. It is put in place as paper.js's visited
+ * slot — in memory only, never saved or synced, never advanced here, every action refused — and
+ * the app enters paper mode on it, so every tab reads it with the code that reads your own.
+ * Marks keep moving with the price feed; the store itself is fetched again every 30 s.
+ *
+ * An account whose owner has not been back since this shipped has nothing to visit yet: that
+ * falls back to the summary sheet (positions, orders and the trades posted with the board row).
+ */
+async function _pvFetch(name) {
+  try {
+    const r = await fetch('/paper-view?name=' + encodeURIComponent(name), { cache: 'no-store' })
+    return await r.json()
+  } catch { return null }
+}
+window.__paperVisitApp = async function(name) {
+  if (!name) return
+  const d = await _pvFetch(name)
+  if (!d?.ok || !d.store) { window.__paperVisit(name); return }
+  window.__paperVisitClose?.()
+  // Where to go back to: the paper account this came from, or the wallet / All Accounts.
+  if (!_pvName) {
+    try {
+      sessionStorage.setItem('hliq_pvisit_from', isPaper() ? PAPER_ADDR : (localStorage.getItem('walletAddr') || ''))
+      sessionStorage.setItem('hliq_pvisit_slot', isPaper() ? paperSlot() : '')
+    } catch {}
+  }
+  _pvName = d.name || name
+  setPaperVisit(d.store)
+  if (_isMobView()) { try { window.mobVHome?.() } catch {} }
+  await window.__goPaper(PAPER_VISIT)
+  clearInterval(_pvTimer)
+  _pvTimer = setInterval(async () => {
+    if (!paperVisiting()) { clearInterval(_pvTimer); _pvTimer = null; return }
+    if (document.visibilityState !== 'visible') return
+    const n = await _pvFetch(_pvName)
+    if (n?.ok && n.store && paperVisiting()) { setPaperVisit(n.store); _paperRefresh() }
+  }, 30_000)
+}
+function _pvEnd() {
+  _pvName = null
+  clearInterval(_pvTimer); _pvTimer = null
+  setPaperVisit(null)
+  document.getElementById('pvisitBanner')?.remove()
+}
+window.__paperVisitEnd = async function() {
+  let from = '', slot = ''
+  try { from = sessionStorage.getItem('hliq_pvisit_from') || ''; slot = sessionStorage.getItem('hliq_pvisit_slot') || '' } catch {}
+  try { sessionStorage.removeItem('hliq_pvisit_from'); sessionStorage.removeItem('hliq_pvisit_slot') } catch {}
+  _pvEnd()
+  if (from === '__all_accounts__') { await loadAllAccountsDashboard(); return }
+  if (from && from !== PAPER_ADDR) {
+    const input = document.getElementById('walletInput')
+    if (input) { input.value = from; await loadDashboard(); return }
+  }
+  await window.__goPaper(slot && paperSlotKnown(slot) ? slot : 'main')
+}
+function _pvBanner() {
+  const el = document.getElementById('pvisitBanner')
+  if (!paperVisiting()) { el?.remove(); return }
+  let b = el
+  if (!b) {
+    b = document.createElement('div')
+    b.id = 'pvisitBanner'
+    b.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:100001;background:rgba(0,255,204,0.94);color:#00201b;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:10px;padding:calc(6px + env(safe-area-inset-top,0px)) 12px 6px;box-shadow:0 2px 8px rgba(0,0,0,.35)'
+    document.body.appendChild(b)
+  }
+  b.innerHTML = `<span>👁 ${_T('Viewing', 'Viendo')} <span class="notranslate">${esc(showName(_pvName))}</span> · ${_T('paper', 'papel')} — ${_T('read only', 'solo lectura')}</span>
+    <button onclick="window.__paperVisitEnd()" style="background:#00201b;color:#00ffcc;border:none;border-radius:6px;padding:3px 10px;font-size:11px;font-weight:800;cursor:pointer">${_T('Back', 'Volver')}</button>`
+}
+
+/**
+ * The owner's side: tell the server which of this device's accounts a board name is, so it can
+ * be visited (src/paperview.js). Proven with the row's own secret and the paper owner secret;
+ * redone when the name changes and every six hours, and retried until the account has synced.
+ */
+async function _pvLink(slot, name) {
+  const boardSecret = localStorage.getItem(_lbPaperSecretKey(slot))
+  const ownerSecret = (() => { try { return _paperSync?.secret?.() } catch { return null } })()
+  if (!boardSecret || !ownerSecret || !name) return
+  const k = 'hliq_paper_view_link_' + slot, mark = name.toLowerCase()
+  try { const [n, at] = (localStorage.getItem(k) || '').split('|'); if (n === mark && Date.now() - (+at || 0) < 6 * 3600e3) return } catch {}
+  try {
+    const r = await fetch('/paper-view/link', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, boardSecret, ownerSecret, slot }) }).then(x => x.json())
+    if (r?.ok) localStorage.setItem(k, mark + '|' + Date.now())
+  } catch {}
+}
+
 function _lbPaperSocialHtml(r) {
   const nm  = esc(r._pname ?? '')
   const btn = (onclick, icon, label, accent, dim) => `<button onclick="event.stopPropagation();${onclick}"
@@ -23676,7 +23778,7 @@ function _lbPaperSocialHtml(r) {
   // Own account → open it for real. Anyone's → its profile: holdings, track record, trades.
   const visit = r._slot
     ? btn(`window.__goPaper('${esc(r._slot)}')`, '👁', _T('Visit', 'Ver'))
-    : btn(`window.__paperVisit(decodeURIComponent('${enc}'))`, '👁', _T('Visit', 'Ver'))
+    : btn(`window.__paperVisitApp(decodeURIComponent('${enc}'))`, '👁', _T('Visit', 'Ver'))
   const copy = btn(`navigator.clipboard?.writeText(decodeURIComponent('${enc}')).then(()=>_paperToast(_T('Name copied','Nombre copiado')))`, '⧉', _T('Copy', 'Copiar'))
   // A paper account CAN be followed now: its owner posts its trades with its board row, and
   // the bot reads them from there. The orders it places on your account are real.
@@ -23835,7 +23937,7 @@ async function _lbPaperSync(force = false, slot = paperSlot()) {
       if (r?.ok) localStorage.setItem(_lbPaperBoardKey(slot), name)
     }
     if (r?.secret) localStorage.setItem(_lbPaperSecretKey(slot), r.secret)
-    if (r?.ok) _lbPaperSynced(slot, Date.now(), key)
+    if (r?.ok) { _lbPaperSynced(slot, Date.now(), key); _pvLink(slot, name) }
     return r
   } catch { /* offline — the next tick retries */ }
   finally { _lbPaperSyncing = false }

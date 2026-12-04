@@ -12,7 +12,8 @@ import { EXT_MARKETS, extYahoo, extChartUrl, parseChart, EXT_TF, extChartUrlTf, 
 import { SEC_CONCEPTS, SEC_TICKERS_URL, secConceptUrl, companyRevenue } from './src/secrev.js'
 import { llamaSummaryUrl, sumDaily } from './src/llama.js'
 import { cleanPortfolio, upsertFeatured } from './src/pfshared.js'
-import { createPaperHost, loadMarket, marketFor } from './src/paperhost.js'
+import { createPaperHost, loadMarket, marketFor, ownerOf } from './src/paperhost.js'
+import { createPaperViews } from './src/paperview.js'
 import { dailyFunding, mergeDaily, fundingInfo, FUND_DAYS } from './src/pffunding.js'
 import { isAllowedYahoo, yahooUrl, cgChartUrl, parseYahooDaily, parseCgChart, toUsd, FX_PER_USD, needsUsd, planFor, closesFor, wantsCg } from './src/pfsources.js'
 import { coinsOf, coinFile, stalest, buildPerf, HIST_FROM as PFC_FROM } from './src/pfgallery.js'
@@ -494,6 +495,20 @@ setInterval(() => { paperTickOnce().catch(() => {}) }, PAPER_TICK).unref?.()
 // paperHost above, so the tick above also fills their stops. Decisions come from what is on disk
 // (the Oracle's log and its logger's candles); prices are allMids. One worker runs it, by lease.
 const AGENTS_DIR = join(__dirname, 'data', 'agents')
+// Paper accounts visited by name (src/paperview.js). The board rows, with their secrets, are
+// hliq-strat's file in this same directory; read, never written, from here.
+let _paperViews = null
+function paperViews() {
+  return _paperViews ??= createPaperViews({
+    dir: PAPER_DIR,
+    readOwner: (o) => paperHost.read(o),
+    ownerOf,
+    boardRows: () => { try { const r = JSON.parse(readFileSync(join(__dirname, 'leaderboard-paper.json'), 'utf8')); return Array.isArray(r) ? r : [] } catch { return [] } },
+    agents: () => { try { return JSON.parse(readFileSync(agentRunner.boardFile, 'utf8')).agents ?? [] } catch { return [] } },
+    agentOwner: () => ownerOf(agentRunner.secret()),
+  })
+}
+
 const agentRunner = createAgentRunner({
   dir: AGENTS_DIR,
   paperHost,
@@ -1385,6 +1400,28 @@ createServer((req, res) => {
       // Applied now when this worker holds the lease and is not mid-run; otherwise within a minute.
       try { await agentRunner.tick() } catch {}
       return send(200, { ok: true, config })
+    })()
+    return
+  }
+
+  // ── /paper-view: a paper account visited like a real one (src/paperview.js) ──────────────
+  //   GET  /paper-view?name=…   the account behind a board name: positions, orders, every trade
+  //   POST /paper-view/link     its owner's app: { name, boardSecret, ownerSecret, slot }
+  if (url === '/paper-view' || url === '/paper-view/link') {
+    const send = (code, obj) => res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(obj))
+    if (url === '/paper-view') {
+      if (req.method !== 'GET') { res.writeHead(405).end(); return }
+      const r = paperViews().view(new URL(req.url, 'http://x').searchParams.get('name')?.slice(0, 64) ?? '')
+      return send(r.ok ? 200 : r.code, r)
+    }
+    if (req.method !== 'POST') { res.writeHead(405).end(); return }
+    ;(async () => {
+      const b = await readJson(req)
+      if (!b) return send(400, { ok: false, error: 'bad request' })
+      try {
+        const r = paperViews().link({ name: String(b.name ?? '').slice(0, 64), boardSecret: String(b.boardSecret ?? ''), ownerSecret: String(b.ownerSecret ?? ''), slot: String(b.slot ?? '') })
+        return send(r.ok ? 200 : r.code, r)
+      } catch (e) { return send(503, { ok: false, error: e.message }) }
     })()
     return
   }
