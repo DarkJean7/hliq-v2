@@ -87,7 +87,9 @@ console.log(nl + '-- the board offers it, in both shells --')
   t('mobile has an ROE chip', cli.includes("${chip('roe', 'ROE')}"))
   t('desktop has a sort bar at all — it had none', cli.includes('function _lbDeskSortBar()') &&
     cli.includes('${_lbDeskSortBar()}'))
-  t('desktop sorts its rows', cli.includes('${_lbSortRows(results).map((r, i) => _lbRowHtml(r, i + 1, _lbSortDir < 0)).join('))
+  // Sorted once, before the HTML, so the leaderboard chart (src/lbchart.js) is told the same order.
+  t('desktop sorts its rows', cli.includes('const deskSorted = _lbSortRows(results)') &&
+    cli.includes('${deskSorted.map((r, i) => _lbRowHtml(r, i + 1, _lbSortDir < 0)).join('))
   t('pressing the active key flips direction', cli.includes('if (_lbSortBy === by) _lbSortDir = -_lbSortDir'))
   t('and the arrow says which way', cli.includes("const arrow = _lbSortDir < 0 ? '↓' : '↑'"))
 

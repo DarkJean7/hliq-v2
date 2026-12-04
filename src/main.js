@@ -232,6 +232,7 @@ import {
   paperSlotKnown, paperSaveFailed, PAPER_MAX_ACCTS, paperPeek, paperStoreKey, paperReload, setPaperTickGate,
   paperAcctBot, setPaperReadOnly, setPaperRemote, setPaperVisit, paperVisiting, PAPER_VISIT,
 } from './paper.js'
+import { initLbChart, lbChartSlot } from './lbchart.js'
 import { startPaperSync, hasPaper } from './papersync.js'
 import { createPaperBots } from './paperbots.js'
 import { renderAnalysis, analysisShow } from './analysis.js'
@@ -23339,6 +23340,28 @@ async function _lbSetMyVisibility(addr, hidden) {
 // Keeping them apart is what protects the real ranking's meaning — and the UI
 // says plainly that these numbers are not verified.
 let _lbMode        = 'real'     // 'real' | 'paper' | 'popular'
+// The leaderboard's mini chart (src/lbchart.js): each board records the rows it just drew, in
+// its own order, and leaves a slot the chart fills. Key: the address, or a paper account's name.
+const _lbChartRows = { real: [], popular: [], paper: [] }
+function _lbChartNote(mode, rows) {
+  _lbChartRows[mode] = (rows ?? []).map(r => {
+    const paper = mode === 'paper'
+    const name = paper ? showName(r._pname ?? r.label ?? '') : (r.label || (r.addr ? r.addr.slice(0, 6) + '…' + r.addr.slice(-4) : ''))
+    return { key: String(paper ? (r._pname ?? '') : (r.addr ?? '')).toLowerCase(), name, addr: paper ? null : r.addr }
+  }).filter(r => r.key)
+}
+initLbChart({
+  T: (en, es) => _T(en, es),
+  rows: (mode) => _lbChartRows[mode] ?? [],
+  // The picture, over the letter avatar the board shows when there is none.
+  avatar: (r) => {
+    const letters = (String(r.name ?? '').replace(/[^\p{L}\p{N}]/gu, '').slice(0, 2) || '?').toUpperCase()
+    if (!r.addr) return { url: null, color: null, text: letters }
+    // The same colour and initials the board's own avatar falls back to (_mobVAvatarError).
+    const hue = parseInt(r.addr.slice(2, 8), 16) % 360
+    return { url: _pfpMissing.has(r.addr) ? null : '/pfp/' + r.addr.toLowerCase(), color: `oklch(0.52 0.2 ${hue})`, text: r.addr.slice(2, 4).toUpperCase() }
+  },
+})
 let _lbPaperRows   = []
 let _lbPaperQuiet  = new Set()   // names /paper-board left off as quiet (src/paperboard.js)
 let _lbPaperLoaded = 0
@@ -23483,6 +23506,7 @@ async function _lbKnownShow(el) {
 async function _lbRenderDeskKnown(root) {
   const paint = () => {
     const rows = _lbKnown.rows ? _lbSortRows(_lbKnownRows()) : null
+    if (rows) _lbChartNote('popular', rows)
     root.innerHTML = `
     <div class="lb-toolbar">
       ${_lbDeskModeBar()}
@@ -23491,6 +23515,7 @@ async function _lbRenderDeskKnown(root) {
       <button class="btn-sm" onclick="window.__lbKnownRetry()">↻ Refresh</button>
     </div>
     <div class="lbk-note">${_lbKnownNote()}</div>
+    ${rows ? lbChartSlot('popular') : ''}
     ${rows ? `<div class="table-wrap">
       <table class="lb-table">
         ${_lbDeskHead}
@@ -24466,7 +24491,9 @@ function _mobVBuildLbHtml(results, opts = {}) {
   </div>`
   // `bare` (used by the Challenge standings) drops the full-screen header, the Real/Paper
   // mode bar and the action row — the caller supplies its own chrome and just wants the rows.
-  const chrome = opts.bare ? '' : (_mobVFullHeader('Leaderboard') + _lbModeBar() + header)
+  const lbcMode = opts.known ? 'popular' : opts.paper ? 'paper' : 'real'
+  if (!opts.bare) _lbChartNote(lbcMode, sorted)
+  const chrome = opts.bare ? '' : (_mobVFullHeader('Leaderboard') + _lbModeBar() + lbChartSlot(lbcMode) + header)
   return chrome + sorted.map((r, i) => {
     const id     = `lb-${r._id ?? r.addr.slice(2, 10)}`
     const xp     = _mobVExpandedIds.has(id)
@@ -37254,6 +37281,7 @@ async function _lbRenderDeskPaper(root) {
   root.innerHTML = `<div class="lb-loading">Fetching paper accounts…</div>`
   await _lbPaperFetch(null)
   const rows = _lbPaperRowsMapped().sort((a, b) => (b.accountValue ?? 0) - (a.accountValue ?? 0))
+  _lbChartNote('paper', rows)
   root.innerHTML = `
     <div class="lb-toolbar">
       ${_lbDeskModeBar()}
@@ -37261,6 +37289,7 @@ async function _lbRenderDeskPaper(root) {
       <button class="btn-sm" onclick="window.__lbPaperOptOut()">${localStorage.getItem('hliq_paper_lb_optout') === '1' ? '▶ Share mine' : '⏸ Stop sharing'}</button>
       <button class="btn-sm" onclick="renderLeaderboard()">↻ Refresh</button>
     </div>
+    ${rows.length ? lbChartSlot('paper') : ''}
     ${rows.length ? `<div class="table-wrap">
       <table class="lb-table">
         ${_lbDeskHead}
@@ -37301,6 +37330,8 @@ async function renderLeaderboard() {
   // Switched to Paper while this was loading: the real board must not paint over it.
   if (_lbDeskMode !== 'real') return
 
+  const deskSorted = _lbSortRows(results)
+  _lbChartNote('real', deskSorted)
   root.innerHTML = `
     <div class="lb-toolbar">
       ${_lbDeskModeBar()}
@@ -37309,10 +37340,11 @@ async function renderLeaderboard() {
       <button class="btn-sm" onclick="window.__lbSetMyPic()" title="Set your photo (only the owner of the address can)">📷 My photo</button>
       <button class="btn-sm" onclick="renderLeaderboard()">↻ Refresh</button>
     </div>
+    ${lbChartSlot('real')}
     <div class="table-wrap">
       <table class="lb-table">
         ${_lbDeskHead}
-        <tbody>${_lbSortRows(results).map((r, i) => _lbRowHtml(r, i + 1, _lbSortDir < 0)).join('')}</tbody>
+        <tbody>${deskSorted.map((r, i) => _lbRowHtml(r, i + 1, _lbSortDir < 0)).join('')}</tbody>
       </table>
     </div>`
   if (isDev()) root.appendChild(_lbFormEl(entries))

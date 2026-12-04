@@ -1,0 +1,242 @@
+/**
+ * The leaderboard's mini chart: every account's performance on one chart, above the board, on all
+ * three boards (Real, Popular, Paper) and both shells. Asked: "add a mini chart in all categories
+ * for the leaderboard tab, similar as the one in bot pit. add the end of the account performance
+ * line … a joined circle containing the account img. make the mini chart expandable to full view.
+ * include back button to return".
+ *
+ * Lines are % return, chained (src/lbseries.js), from serve-prod's /lb-series. The board's
+ * renderers only leave an empty <div class="lbc-slot" data-lbc="real|popular|paper"> after their
+ * category bar; this module fills every such slot it sees (a MutationObserver), so the six render
+ * paths need no other change and a board repaint just gets the chart again from the cache.
+ *
+ * At the end of each line, its account's picture in a circle joined to the line (the letter
+ * avatar under it, so a missing picture shows the letters). Press an avatar, a line or a name to
+ * pick that account — its line on top, the rest faded. ⤢ opens it full screen; ← Back or Escape
+ * closes it.
+ */
+import './lbchart.css'
+
+const TOP = 10                     // lines drawn: the board's first ten, in its own order
+const PALETTE = ['#60a5fa', '#a78bfa', '#22d3ee', '#f472b6', '#fbbf24', '#34d399', '#f97316', '#e879f9', '#94a3b8', '#84cc16']
+const HOUR = 3600e3
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
+
+const TRIES = 18
+let ctx = null                     // { T, rows(mode), avatar(row) }
+const cache = {}                   // mode → { at, series, fetchedAt, loading, failed }
+let win = (() => { try { return localStorage.getItem('hliq_lbc_win') === 'allTime' ? 'allTime' : 'month' } catch { return 'month' } })()
+let focus = null, full = null, uid = 0
+const T = (en, es) => (ctx?.T ? ctx.T(en, es) : en)
+
+/** Wire it up once: rows(mode) → [{ key, name, addr }] in board order; avatar(row) → { url, color, text }. */
+export function initLbChart(opts) {
+  ctx = opts
+  if (typeof MutationObserver === 'undefined') return
+  let queued = false
+  new MutationObserver(() => {
+    if (queued) return
+    queued = true
+    requestAnimationFrame(() => { queued = false; fillAll() })
+  }).observe(document.body, { childList: true, subtree: true })
+  addEventListener('resize', () => { document.querySelectorAll('.lbc-slot').forEach(el => { el.innerHTML = '' }); fillAll(); if (full) paintFull() })
+  addEventListener('keydown', (e) => { if (e.key === 'Escape' && full) closeFull() })
+}
+
+/** The slot a board leaves after its category bar. */
+export const lbChartSlot = (mode) => `<div class="lbc-slot" data-lbc="${esc(mode)}"></div>`
+
+async function load(mode, force = false) {
+  const c = (cache[mode] ??= { series: null, fetchedAt: 0, loading: false, tries: 0 })
+  if (c.loading || (!force && c.series && Date.now() - c.fetchedAt < 120e3)) return
+  c.loading = true
+  try {
+    const r = await fetch('/lb-series?board=' + mode, { cache: 'no-store' })
+    const j = await r.json().catch(() => null)
+    if (j?.series) { c.series = j.series; c.at = j.at; c.failed = false; c.tries = 0 }
+    else c.failed = true
+  } catch { c.failed = true }
+  finally { c.fetchedAt = Date.now(); c.loading = false }
+  // Before the server's first round it answers 503, and the Real board's first round takes minutes:
+  // keep asking, slower, for about five, then the note stays.
+  if (!c.series && c.failed && ++c.tries < TRIES) setTimeout(() => { c.fetchedAt = 0; load(mode) }, c.tries < 4 ? 6000 : 20000)
+  repaint(mode)
+}
+
+function repaint(mode) {
+  document.querySelectorAll(`.lbc-slot[data-lbc="${mode}"]`).forEach(el => { el.innerHTML = '' })
+  fillAll()
+  if (full?.mode === mode) paintFull()
+}
+
+function fillAll() {
+  if (!ctx) return
+  for (const el of document.querySelectorAll('.lbc-slot')) {
+    if (el.firstChild || !el.isConnected || !el.clientWidth) continue
+    const mode = el.dataset.lbc
+    el.innerHTML = chartHtml(mode, el.clientWidth, 190, false)
+    wire(el, mode)
+    load(mode)
+  }
+}
+
+/** The accounts to draw: the board's first TOP with a line in this window, each with its colour. */
+function linesOf(mode) {
+  const ser = cache[mode]?.series
+  if (!ser) return null
+  const rows = (ctx.rows(mode) ?? []).filter(r => ser[r.key]?.[win]?.length >= 2).slice(0, TOP)
+  // Colour follows the account, not its rank: by its key, so re-sorting does not repaint anyone.
+  const used = new Set()
+  return [...rows].sort((a, b) => a.key.localeCompare(b.key)).map(r => {
+    let h = 0
+    for (const ch of r.key) h = (h * 31 + ch.charCodeAt(0)) >>> 0
+    let i = h % PALETTE.length
+    for (let n = 0; n < PALETTE.length && used.has(i); n++) i = (i + 1) % PALETTE.length
+    used.add(i)
+    return { ...r, color: PALETTE[i], pts: ser[r.key][win] }
+  }).sort((a, b) => rows.indexOf(rows.find(x => x.key === a.key)) - rows.indexOf(rows.find(x => x.key === b.key)))
+}
+
+function niceStep(raw) {
+  const p = 10 ** Math.floor(Math.log10(Math.max(raw, 1e-6)))
+  const n = raw / p
+  // Nearest, not next up: rounding 20.7 up to 50 left a −25…+37 chart with one label, "0%".
+  return (n < 1.5 ? 1 : n < 3 ? 2 : n < 7 ? 5 : 10) * p
+}
+const fmtPct = (v) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v) >= 100 ? Math.abs(v).toFixed(0) : Math.abs(v).toFixed(1)}%`
+const fmtDay = (t) => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+const fmtWhen = (t) => new Date(t).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+
+function chartHtml(mode, width, height, big) {
+  const lines = linesOf(mode)
+  const c = cache[mode]
+  const bar = `<div class="lbc-bar">
+    ${big ? `<button type="button" class="lbc-back" data-lbc-close>← ${T('Back', 'Volver')}</button>` : ''}
+    <span class="lbc-title">${T('Performance', 'Rendimiento')}</span>
+    <span class="lbc-seg" role="group">${[['month', '30D'], ['allTime', T('All', 'Todo')]].map(([k, l]) => `<button type="button" data-lbc-win="${k}" class="${win === k ? 'on' : ''}" aria-pressed="${win === k}">${l}</button>`).join('')}</span>
+    ${big ? '' : `<button type="button" class="lbc-expand" data-lbc-open title="${esc(T('Expand', 'Ampliar'))}" aria-label="${esc(T('Expand the chart', 'Ampliar el gráfico'))}">⤢</button>`}
+  </div>`
+  if (!lines) return `<div class="lbc${big ? ' lbc-big' : ''}">${bar}<div class="lbc-empty">${c?.failed && !c?.loading && (c?.tries ?? 0) >= TRIES ? T('The chart is not available right now.', 'El gráfico no está disponible ahora.') : T('Loading the chart…', 'Cargando el gráfico…')}</div></div>`
+  if (!lines.length) return `<div class="lbc${big ? ' lbc-big' : ''}">${bar}<div class="lbc-empty">${T('No history to draw yet for these accounts.', 'Aún no hay historial para dibujar de estas cuentas.')}</div></div>`
+
+  const AR = big ? 15 : 11                 // avatar radius
+  const W = Math.max(280, Math.round(width)), H = Math.max(150, Math.round(height))
+  const L = 46, R = AR * 2 + 12, Tp = 10 + AR, B = 22 + (big ? 0 : 0)
+  const pts = lines.flatMap(l => l.pts)
+  const t0 = Math.min(...pts.map(p => p[0])), t1 = Math.max(...pts.map(p => p[0]))
+  let lo = Math.min(0, ...pts.map(p => p[1])), hi = Math.max(0, ...pts.map(p => p[1]))
+  const pad = Math.max(0.5, (hi - lo) * 0.06); lo -= pad; hi += pad
+  const x = (t) => L + (t1 > t0 ? (t - t0) / (t1 - t0) : 1) * (W - L - R)
+  const y = (v) => Tp + (hi - v) / (hi - lo) * (H - Tp - B)
+  const step = niceStep((hi - lo) / Math.max(3, Math.round(H / 55)))
+  const ticks = []
+  for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) ticks.push(+v.toFixed(6))
+  const grid = ticks.map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" class="${Math.abs(v) < 1e-9 ? 'lbc-zero' : 'lbc-grid'}"/><text x="${L - 6}" y="${(y(v) + 3.5).toFixed(1)}" class="lbc-ax" text-anchor="end">${fmtPct(v)}</text>`).join('')
+  const xl = `<text x="${L}" y="${H - 6}" class="lbc-ax">${esc(fmtDay(t0))}</text><text x="${W - R}" y="${H - 6}" class="lbc-ax" text-anchor="end">${esc(fmtDay(t1))}</text>`
+  const on = focus && lines.some(l => l.key === focus) ? focus : null
+  const d = (p) => p.map(([t, v], i) => `${i ? 'L' : 'M'}${x(t).toFixed(1)},${y(v).toFixed(1)}`).join('')
+  const order = [...lines].sort((a, b) => (a.key === on) - (b.key === on))
+  const paths = order.map(l => `<path class="lbc-line${l.key === on ? ' on' : ''}" d="${d(l.pts)}" stroke="${l.color}"/>`
+    + `<path class="lbc-hit" data-lbc-focus="${esc(l.key)}" d="${d(l.pts)}"/>`).join('')
+
+  // The avatars, at each line's end, nudged apart so none covers another, each joined to its line.
+  const ends = lines.map(l => { const last = l.pts.at(-1); return { l, lx: x(last[0]), ly: y(last[1]), cy: y(last[1]) } }).sort((a, b) => a.ly - b.ly)
+  const gap = AR * 2 + 3, top = Tp - AR + AR, bot = H - B
+  for (let i = 0; i < ends.length; i++) ends[i].cy = Math.max(ends[i].cy, i ? ends[i - 1].cy + gap : top)
+  const over = ends.length ? ends.at(-1).cy - bot : 0
+  if (over > 0) { for (const e of ends) e.cy -= over; for (let i = ends.length - 2; i >= 0; i--) ends[i].cy = Math.min(ends[i].cy, ends[i + 1].cy - gap) }
+  const id = 'lbc' + (++uid)
+  const avs = ends.sort((a, b) => (a.l.key === on) - (b.l.key === on)).map(({ l, lx, ly, cy }, i) => {
+    const cx = lx + AR + 6, av = ctx.avatar(l) ?? {}
+    return `<g class="lbc-av${l.key === on ? ' on' : ''}" data-lbc-focus="${esc(l.key)}">
+      <path d="M${lx.toFixed(1)},${ly.toFixed(1)} L${(cx - AR).toFixed(1)},${cy.toFixed(1)}" stroke="${l.color}" class="lbc-join"/>
+      <circle cx="${lx.toFixed(1)}" cy="${ly.toFixed(1)}" r="2.6" fill="${l.color}"/>
+      <clipPath id="${id}-${i}"><circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${AR - 1}"/></clipPath>
+      <circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${AR}" fill="${esc(av.color || l.color)}"/>
+      <text x="${cx.toFixed(1)}" y="${(cy + AR * 0.36).toFixed(1)}" class="lbc-av-t" style="font-size:${Math.round(AR * 0.95)}px" text-anchor="middle">${esc(av.text ?? '')}</text>
+      ${av.url ? `<image href="${esc(av.url)}" x="${(cx - AR).toFixed(1)}" y="${(cy - AR).toFixed(1)}" width="${AR * 2}" height="${AR * 2}" preserveAspectRatio="xMidYMid slice" onerror="this.remove()" clip-path="url(#${id}-${i})"/>` : ''}
+      <circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${AR}" fill="none" stroke="${l.color}" stroke-width="2"/>
+      <title>${esc(l.name)} ${fmtPct(l.pts.at(-1)[1])}</title>
+    </g>`
+  }).join('')
+  const legend = lines.map(l => `<button type="button" class="lbc-leg${l.key === on ? ' on' : ''}" data-lbc-focus="${esc(l.key)}" aria-pressed="${l.key === on}"><i style="background:${l.color}"></i><span class="notranslate">${esc(l.name)}</span><b class="${l.pts.at(-1)[1] >= 0 ? 'pos' : 'neg'}">${fmtPct(l.pts.at(-1)[1])}</b></button>`).join('')
+  const more = (ctx.rows(mode) ?? []).length > TOP ? `<span class="lbc-more">${T(`Top ${TOP} of the board`, `Top ${TOP} del tablero`)}</span>` : ''
+  return `<div class="lbc${big ? ' lbc-big' : ''}${on ? ' has-focus' : ''}" data-t0="${t0}" data-t1="${t1}" data-l="${L}" data-r="${R}" data-w="${W}">
+    ${bar}
+    <div class="lbc-plot"><svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(T('Return over the period, per account', 'Rentabilidad en el periodo, por cuenta'))}">${grid}${xl}${paths}<line class="lbc-cross" x1="0" x2="0" y1="${Tp}" y2="${H - B}" style="display:none"/>${avs}</svg>
+    <div class="lbc-tip" style="display:none"></div></div>
+    <div class="lbc-legend">${legend}${more}</div>
+  </div>`
+}
+
+function valueAt(pts, t) {
+  if (!pts.length || t < pts[0][0]) return null
+  let v = pts[0][1]
+  for (const [pt, pv] of pts) { if (pt > t) break; v = pv }
+  return v
+}
+
+function wire(root, mode) {
+  if (root.dataset.wired) return
+  root.dataset.wired = '1'
+  root.addEventListener('click', (e) => {
+    const w = e.target.closest('[data-lbc-win]')
+    if (w) { win = w.dataset.lbcWin; try { localStorage.setItem('hliq_lbc_win', win) } catch {} ; repaintAll(); return }
+    if (e.target.closest('[data-lbc-open]')) { openFull(mode); return }
+    if (e.target.closest('[data-lbc-close]')) { closeFull(); return }
+    const f = e.target.closest('[data-lbc-focus]')
+    if (f) { focus = focus === f.dataset.lbcFocus ? null : f.dataset.lbcFocus; repaintAll() }
+  })
+  root.addEventListener('pointermove', (e) => move(e, mode))
+  root.addEventListener('pointerleave', () => { root.querySelectorAll('.lbc-tip, .lbc-cross').forEach(n => { n.style.display = 'none' }) })
+}
+function repaintAll() { for (const m of Object.keys(cache)) repaint(m) }
+
+function move(e, mode) {
+  const ch = e.target.closest?.('.lbc')
+  const svg = ch?.querySelector('svg')
+  if (!svg) return
+  const tip = ch.querySelector('.lbc-tip'), cross = ch.querySelector('.lbc-cross')
+  const rc = svg.getBoundingClientRect()
+  const W = +ch.dataset.w, L = +ch.dataset.l, R = +ch.dataset.r, t0 = +ch.dataset.t0, t1 = +ch.dataset.t1
+  const sx = (e.clientX - rc.left) / rc.width * W
+  if (sx < L || sx > W - R) { tip.style.display = 'none'; cross.style.display = 'none'; return }
+  const t = t0 + (sx - L) / (W - L - R) * (t1 - t0)
+  const rows = (linesOf(mode) ?? []).map(l => ({ l, v: valueAt(l.pts, t) })).filter(r => r.v != null).sort((a, b) => b.v - a.v)
+  if (!rows.length) return
+  cross.setAttribute('x1', sx); cross.setAttribute('x2', sx); cross.style.display = ''
+  tip.innerHTML = `<div class="lbc-tip-t">${esc(fmtWhen(t))}</div>` + rows.map(r => `<div${r.l.key === focus ? ' class="on"' : ''}><i style="background:${r.l.color}"></i><span class="notranslate">${esc(r.l.name)}</span><b>${fmtPct(r.v)}</b></div>`).join('')
+  tip.style.display = 'block'
+  const plot = ch.querySelector('.lbc-plot'), px = e.clientX - plot.getBoundingClientRect().left
+  tip.style.left = Math.max(0, Math.min(plot.clientWidth - tip.offsetWidth, px + (px > plot.clientWidth / 2 ? -tip.offsetWidth - 12 : 12))) + 'px'
+}
+
+// ── full screen ──────────────────────────────────────────────────────────────
+function openFull(mode) {
+  if (!full) {
+    const el = document.createElement('div')
+    el.className = 'lbc-full'
+    el.setAttribute('role', 'dialog')
+    el.setAttribute('aria-modal', 'true')
+    document.body.appendChild(el)
+    full = { el, mode }
+    wire(el, mode)
+  }
+  full.mode = mode
+  paintFull()
+}
+function paintFull() {
+  if (!full) return
+  const pad = 28
+  // Once to measure what the bar and the legend take at this width, then the plot gets the rest.
+  full.el.innerHTML = chartHtml(full.mode, innerWidth - pad, 300, true)
+  const lbc = full.el.querySelector('.lbc')
+  const other = lbc ? [...lbc.children].filter(n => !n.classList.contains('lbc-plot')).reduce((s, n) => s + n.offsetHeight, 0) : 80
+  full.el.innerHTML = chartHtml(full.mode, innerWidth - pad, innerHeight - pad - other - 24, true)
+}
+function closeFull() {
+  full?.el.remove()
+  full = null
+}
+
+export const _test = { linesOf, chartHtml, cache, setCtx: (c) => { ctx = c } }

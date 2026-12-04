@@ -14,6 +14,7 @@ import { llamaSummaryUrl, sumDaily } from './src/llama.js'
 import { cleanPortfolio, upsertFeatured } from './src/pfshared.js'
 import { createPaperHost, loadMarket, marketFor, ownerOf } from './src/paperhost.js'
 import { createPaperViews } from './src/paperview.js'
+import { hlSeriesAll, paperSeriesAll } from './src/lbseries.js'
 import { dailyFunding, mergeDaily, fundingInfo, FUND_DAYS } from './src/pffunding.js'
 import { isAllowedYahoo, yahooUrl, cgChartUrl, parseYahooDaily, parseCgChart, toUsd, FX_PER_USD, needsUsd, planFor, closesFor, wantsCg } from './src/pfsources.js'
 import { coinsOf, coinFile, stalest, buildPerf, HIST_FROM as PFC_FROM } from './src/pfgallery.js'
@@ -174,8 +175,8 @@ function popRefresh() {
     if (popData && Date.now() - popData.at < POP_TTL) return
     try { if (Date.now() - statSync(POP_LOCK).mtimeMs < 3 * 60_000) return } catch {}
     try { mkdirSync(dirname(POP_FILE), { recursive: true }); writeFileSync(POP_LOCK, String(process.pid)) } catch {}
-    const prev = popData?.rows ?? {}
-    const rows = {}
+    const prev = popData?.rows ?? {}, prevSeries = popData?.series ?? {}
+    const rows = {}, series = {}
     let first = true
     for (const { addr } of KNOWN) {
       try {
@@ -184,18 +185,63 @@ function popRefresh() {
         await new Promise(r => setTimeout(r, POP_GAP))
         const cs = await popInfo({ type: 'clearinghouseState', user: addr })
         rows[addr] = knownRow(addr, portfolio, cs) ?? prev[addr] ?? null
+        series[addr] = hlSeriesAll(portfolio)
       } catch (e) {
         rows[addr] = prev[addr] ?? null
+        if (prevSeries[addr]) series[addr] = prevSeries[addr]
         if (e.rateLimited) { for (const k of KNOWN) if (!(k.addr in rows)) rows[k.addr] = prev[k.addr] ?? null; break }
       }
       first = false
     }
     if (!Object.values(rows).some(Boolean)) throw new Error('no account answered')
-    popData = { at: Date.now(), rows }; popBody = null
+    for (const k of KNOWN) if (!series[k.addr] && prevSeries[k.addr]) series[k.addr] = prevSeries[k.addr]
+    popData = { at: Date.now(), rows, series }; popBody = null
     try { writeAtomic(POP_FILE, JSON.stringify(popData)) } catch {}
   })().finally(() => { try { if (readFileSync(POP_LOCK, 'utf8') === String(process.pid)) unlinkSync(POP_LOCK) } catch {} }).catch(e => console.warn('[lb-known] refresh failed:', e.message)).finally(() => { popInflight = null })
   return popInflight
 }
+// The Real board's performance lines (/lb-series?board=real): a round like Popular's, over the
+// wallets the board lists (hliq-strat's /api/leaderboard, hidden ones never), one portfolio call
+// each. An account that fails keeps the line it had.
+// 4 s apart, not Popular's 1.5: a portfolio is weight 20, this IP is the one the bots trade from,
+// and the board can list sixty wallets. 5 weight/s is a quarter of the refill; a round of sixty
+// takes four minutes, once in fifteen, and only while someone is looking.
+const LBS_FILE = join(__dirname, 'data', 'lb-series-real.json')
+const LBS_LOCK = LBS_FILE + '.lock'
+const LBS_TTL = 15 * 60_000
+const LBS_GAP = 4000
+let lbsData = null, lbsInflight = null, paperSeriesMemo = null
+function lbsFromDisk() {
+  try { const d = JSON.parse(readFileSync(LBS_FILE, 'utf8')); if (d?.at && d.series && (!lbsData || d.at > lbsData.at)) lbsData = d } catch {}
+}
+function lbsRefresh() {
+  if (lbsInflight) return lbsInflight
+  lbsInflight = (async () => {
+    lbsFromDisk()
+    if (lbsData && Date.now() - lbsData.at < LBS_TTL) return
+    try { if (Date.now() - statSync(LBS_LOCK).mtimeMs < 5 * 60_000) return } catch {}
+    try { mkdirSync(dirname(LBS_FILE), { recursive: true }); writeFileSync(LBS_LOCK, String(process.pid)) } catch {}
+    const r = await fetch(`http://127.0.0.1:${API_PORT}/api/leaderboard`, { signal: AbortSignal.timeout(10_000) })
+    if (!r.ok) throw new Error('board HTTP ' + r.status)
+    const addrs = [...new Set((await r.json()).map(e => String(typeof e === 'string' ? e : e?.addr ?? '').toLowerCase()).filter(a => /^0x[0-9a-f]{40}$/.test(a)))].slice(0, 60)
+    const prev = lbsData?.series ?? {}, series = {}
+    let first = true
+    for (const addr of addrs) {
+      try {
+        if (!first) await new Promise(res => setTimeout(res, LBS_GAP))
+        first = false
+        series[addr] = hlSeriesAll(await popInfo({ type: 'portfolio', user: addr }))
+      } catch (e) {
+        if (prev[addr]) series[addr] = prev[addr]
+        if (e.rateLimited) { for (const a of addrs) if (!(a in series) && prev[a]) series[a] = prev[a]; break }
+      }
+    }
+    lbsData = { at: Date.now(), series }
+    try { writeAtomic(LBS_FILE, JSON.stringify(lbsData)) } catch {}
+  })().finally(() => { try { if (readFileSync(LBS_LOCK, 'utf8') === String(process.pid)) unlinkSync(LBS_LOCK) } catch {} }).catch(e => console.warn('[lb-series] refresh failed:', e.message)).finally(() => { lbsInflight = null })
+  return lbsInflight
+}
+
 // /outlook-log and /outlook-record (src/outlooklog.js): the Outlook tab's live track record.
 // Browsers report the score they showed; THIS server stamps the time and the price (Hyperliquid
 // mids) and grades with its own price once the horizon has passed. Nothing identifies who was
@@ -1465,6 +1511,41 @@ createServer((req, res) => {
       return send(200, { rows, quiet, simulated: true, updatedAt: posted.updatedAt ?? Date.now() })
     })()
     return
+  }
+
+  // ── /lb-series?board=real|popular|paper: the leaderboard's mini chart (src/lbchart.js) ─────
+  // One % line per account (src/lbseries.js). Popular: from the portfolio its own round already
+  // fetches. Real: a round of its own over the board's wallets, paced gentler than Popular's, at
+  // most every fifteen minutes and only while someone is looking. Paper: from the stores this
+  // server already holds (linked accounts and the agents; src/paperview.js), no Hyperliquid call.
+  if (url === '/lb-series') {
+    if (req.method !== 'GET') { res.writeHead(405).end(); return }
+    const send = (code, obj) => res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(obj))
+    const board = new URL(req.url, 'http://x').searchParams.get('board')
+    if (board === 'popular') {
+      if (!popData?.series) popFromDisk()
+      if (!popData || Date.now() - popData.at > POP_TTL) popRefresh()
+      return popData?.series ? send(200, { at: popData.at, series: popData.series }) : send(503, { series: null })
+    }
+    if (board === 'real') {
+      lbsFromDisk()
+      if (!lbsData || Date.now() - lbsData.at > LBS_TTL) lbsRefresh()
+      return lbsData ? send(200, { at: lbsData.at, series: lbsData.series }) : send(503, { series: null })
+    }
+    if (board === 'paper') {
+      ;(async () => {
+        if (paperSeriesMemo && Date.now() - paperSeriesMemo.at < 60_000) return send(200, paperSeriesMemo)
+        let names = []
+        try { const r = await fetch(`http://127.0.0.1:${API_PORT}/api/leaderboard/paper`); if (r.ok) names = ((await r.json()).rows ?? []).map(x => x.name) } catch {}
+        try { names.push(...(JSON.parse(readFileSync(agentRunner.boardFile, 'utf8')).agents ?? []).filter(a => !a.hidden).map(a => a.row?.name)) } catch {}
+        const series = {}
+        for (const n of names.filter(Boolean)) { const v = paperViews().view(n); if (v.ok) { const s = paperSeriesAll(v.store); if (Object.keys(s).length) series[n.toLowerCase()] = s } }
+        paperSeriesMemo = { at: Date.now(), series }
+        return send(200, paperSeriesMemo)
+      })()
+      return
+    }
+    return send(400, { error: 'board must be real, popular or paper' })
   }
 
   if (url === '/lb-known') {
