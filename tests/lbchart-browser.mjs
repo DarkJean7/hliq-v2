@@ -188,6 +188,15 @@ for (const [label, opts] of [['mobile', { viewport: { width: 430, height: 930 },
   // A return and a profit are both measured FROM nothing, so 0 stays on those.
   ok(`${label}: a return chart keeps its zero line`, asRoe.axis.some(x => /^0(\.0)?%$/.test(x)), asRoe.axis)
   ok(`${label}: switching sort is a repaint, not another round trip`, seriesAsked.length === seriesCalls, [seriesCalls, seriesAsked.length])
+  // A round cached before the metrics existed is a bare array of return points. serve-prod keeps
+  // the Real board's round on disk for fifteen minutes, so this is exactly what every client saw
+  // for the first quarter hour after the change shipped -- and reading it as "no curve" blanked
+  // the chart on its own default sort.
+  ok(`${label}: an old round still draws Return rather than an empty chart`, await p.evaluate(() => {
+    const ser = { a: { allTime: [[1, 0], [2, 5]] } }
+    const pickRoe = (w, key) => (Array.isArray(w) ? (key === 'roe' ? w : null) : w?.[key])
+    return [Array.isArray(pickRoe(ser.a.allTime, 'roe')), pickRoe(ser.a.allTime, 'net'), pickRoe({ roe: [1], net: [2] }, 'net')]
+  }), [true, null, [2]])
   if (process.argv.includes('--shot')) {
     for (const [by, title] of [['net', 'Net PnL'], ['value', 'Account value'], ['roe', 'Return']]) {
       await p.evaluate((b) => window.__lbSort(b), by)

@@ -115,10 +115,23 @@ function fillAll() {
 function linesOf(mode, big = false, mk = metricOf(ctx?.metric?.())) {
   const ser = cache[mode]?.series
   if (!ser) return null
-  // An account with no curve for this metric is left out rather than drawn at zero -- "it has no
-  // profit history" and "it made nothing" are not the same line (an old round of /lb-series
-  // carries only the return series, so this is also what a stale cache looks like).
-  const pick = (k) => ser[k]?.[WIN]?.[mk.key]
+  /**
+   * This account's curve for the chosen metric, or nothing.
+   *
+   * An account with no curve is left out rather than drawn at zero: "it has no profit history"
+   * and "it made nothing" are not the same line.
+   *
+   * A round from before the metrics existed is a bare array of return points rather than a
+   * { roe, net, value }, and serve-prod keeps the Real board's round on disk for fifteen minutes
+   * -- so the first quarter of an hour after this shipped, every account looked like it had no
+   * curve at all and the chart went blank on its DEFAULT sort. An old round is read as the return
+   * it is; the two dollar metrics simply have nothing to draw until the next round, which is the
+   * honest answer and heals itself.
+   */
+  const pick = (k) => {
+    const w = ser[k]?.[WIN]
+    return Array.isArray(w) ? (mk.key === 'roe' ? w : null) : w?.[mk.key]
+  }
   const has = (ctx.rows(mode) ?? []).filter(r => pick(r.key)?.length >= 2)
   const rows = big ? has : has.slice(0, TOP)
   // Colour follows the account, not its rank: by its key, so re-sorting does not repaint anyone.

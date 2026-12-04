@@ -100,6 +100,12 @@ t('nothing still prints a raw percentage for a dollar metric',
   !/fmtPct\(/.test(lc.replace(/const fmtPct[^\n]*\n/, '').replace(/const fmtVal[^\n]*\n/, '')))
 t('an account with no curve for the chosen metric is left out, not drawn at zero',
   lc.includes('pick(r.key)?.length >= 2'))
+// serve-prod keeps the Real board's round on disk for fifteen minutes, so for a quarter of an
+// hour after this shipped every client was handed the OLD shape: a bare array of return points.
+// Read as "this account has no curve", that blanked the chart on its own default sort.
+t('a round cached before the metrics existed is still read as the return it is',
+  /Array\.isArray\(w\) \? \(mk\.key === 'roe' \? w : null\) : w\?\.\[mk\.key\]/.test(lc))
+t('and the server TTL that makes that window possible is still what it was', /const LBS_TTL = 15 \* 60_000/.test(sp))
 t('phone: every board leaves a slot under its category bar', m.includes("_lbModeBar() + lbChartSlot(lbcMode) + header") && m.includes("const lbcMode = opts.known ? 'popular' : opts.paper ? 'paper' : 'real'"))
 t('desktop: Real, Popular and Paper each leave one', ["lbChartSlot('real')", "lbChartSlot('popular')", "lbChartSlot('paper')"].every(s => m.includes(s)))
 t('each board records the rows it drew, in its order', ["_lbChartNote('real', deskSorted)", "_lbChartNote('popular', rows)", "_lbChartNote('paper', rows)", '_lbChartNote(lbcMode, sorted)'].every(s => m.includes(s)))
