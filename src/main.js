@@ -23350,7 +23350,16 @@ function _lbChartNote(mode, rows) {
   _lbChartRows[mode] = (rows ?? []).map(r => {
     const paper = mode === 'paper'
     const name = paper ? showName(r._pname ?? r.label ?? '') : (r.label || (r.addr ? r.addr.slice(0, 6) + '…' + r.addr.slice(-4) : ''))
-    return { key: String(paper ? (r._pname ?? '') : (r.addr ?? '')).toLowerCase(), name, addr: paper ? null : r.addr }
+    const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : null)
+    // The row's OWN figures, so a line ends on the number printed beside it. The chart draws
+    // Hyperliquid's portfolio curves, which are not the same arithmetic the board does: ROE here
+    // is profit over money put in (src/roe.js, falling back to `deposited` once an account has
+    // been drained), while the curve's own chained return ignores deposits entirely. On an
+    // account that was emptied and reloaded the two disagree by hundreds of points -- Spartan
+    // read −46.3% on the chart against +224.5% on its row. The board's number is the one on
+    // screen, so the board's number is the one the line is held to.
+    return { key: String(paper ? (r._pname ?? '') : (r.addr ?? '')).toLowerCase(), name, addr: paper ? null : r.addr,
+      roe: accountRoe(r), net: num(r.netPnl), value: num(r.accountValue) }
   }).filter(r => r.key)
 }
 initLbChart({

@@ -44,11 +44,49 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<'
  * onto a chart of $11,000 accounts squashes every line into the top inch.
  */
 const METRICS = {
-  roe:   { key: 'roe',   zero: true,  money: false, label: ['Return', 'Rentabilidad'] },
-  net:   { key: 'net',   zero: true,  money: true,  label: ['Net PnL', 'PnL neto'] },
-  value: { key: 'value', zero: false, money: true,  label: ['Account value', 'Valor de la cuenta'] },
+  // `from` is the series the line is drawn from. ROE is drawn from the PROFIT curve, not from the
+  // chained return the server also sends: see anchor() for why those are different questions.
+  // `scale` says how the line is held to its row -- a ratio for the two that start from nothing,
+  // an offset for a balance that does not.
+  roe:   { key: 'roe',   from: 'net',   scale: true,  zero: true,  money: false, label: ['ROE', 'ROE'] },
+  net:   { key: 'net',   from: 'net',   scale: true,  zero: true,  money: true,  label: ['Net PnL', 'PnL neto'] },
+  value: { key: 'value', from: 'value', scale: false, zero: false, money: true,  label: ['Account value', 'Valor de la cuenta'] },
 }
 const metricOf = (m) => METRICS[m] ?? METRICS.roe
+
+/**
+ * Hold a curve to the figure printed on its row.
+ *
+ * The chart draws Hyperliquid's portfolio curves; the board does its own arithmetic. They are not
+ * the same number, and for ROE they are not even the same QUESTION: the board's ROE is profit
+ * over the money put in (src/roe.js), while the curve's chained return compounds each period and
+ * ignores deposits, so an account drained to nothing and reloaded reads near −100% forever.
+ * Spartan showed −46.3% on the chart beside +224.5% on its row -- "Hype2 is kinda mismatching,
+ * and maybe some others". Two numbers that disagree by three hundred points under one word are
+ * worse than either of them alone.
+ *
+ * So ROE is drawn from the PROFIT curve rather than the chained one, and scaled to land on the
+ * row: the line traces how the profit accumulated, and ends exactly where the board says it is.
+ * Net PnL is the same curve against the row's dollars. Account VALUE is offset instead of scaled
+ * -- the board's value includes spot and the portfolio's does not (an account reading $302 on the
+ * board is $0.00 of perp equity), and scaling by a ratio to zero is not a number.
+ *
+ * Null when the row has no figure: the board prints a dash there, and a dash is not a line.
+ */
+function anchor(pts, mk, row) {
+  const target = row?.[mk.key]
+  if (!Number.isFinite(target)) return null
+  const end = pts.at(-1)?.[1]
+  if (!Number.isFinite(end)) return null
+  if (!mk.scale) { const d = target - end; return d === 0 ? pts : pts.map(([t, v]) => [t, +(v + d).toFixed(2)]) }
+  // A profit of nothing cannot be scaled UP to a profit of something -- but an account that has
+  // made nothing has a return of nothing, and a flat line on zero is the honest answer rather
+  // than no line at all. Only a curve that ends at nothing while its row claims something is
+  // undrawable, and that is a disagreement no scaling can fix.
+  if (!(Math.abs(end) > 1e-6)) return Math.abs(target) <= 1e-6 ? pts : null
+  const k = target / end
+  return k === 1 ? pts : pts.map(([t, v]) => [t, +(v * k).toFixed(4)])
+}
 
 const TRIES = 18
 let ctx = null                     // { T, rows(mode), avatar(row) }
@@ -128,11 +166,15 @@ function linesOf(mode, big = false, mk = metricOf(ctx?.metric?.())) {
    * it is; the two dollar metrics simply have nothing to draw until the next round, which is the
    * honest answer and heals itself.
    */
-  const pick = (k) => {
-    const w = ser[k]?.[WIN]
-    return Array.isArray(w) ? (mk.key === 'roe' ? w : null) : w?.[mk.key]
+  const pick = (r) => {
+    const w = ser[r.key]?.[WIN]
+    // A round cached before the metrics existed is a bare array of chained return points. It is
+    // the only thing that round can offer, so it is drawn as it is rather than held to the row.
+    if (Array.isArray(w)) return mk.key === 'roe' ? w : null
+    const base = w?.[mk.from]
+    return base?.length >= 2 ? anchor(base, mk, r) : null
   }
-  const has = (ctx.rows(mode) ?? []).filter(r => pick(r.key)?.length >= 2)
+  const has = (ctx.rows(mode) ?? []).filter(r => pick(r)?.length >= 2)
   const rows = big ? has : has.slice(0, TOP)
   // Colour follows the account, not its rank: by its key, so re-sorting does not repaint anyone.
   const used = new Set()
@@ -143,7 +185,7 @@ function linesOf(mode, big = false, mk = metricOf(ctx?.metric?.())) {
     for (let n = 0; n < PALETTE.length && used.has(i); n++) i = (i + 1) % PALETTE.length
     used.add(i)
     if (used.size >= PALETTE.length) used.clear()   // past ten, the colours go round again
-    return { ...r, color: PALETTE[i], pts: pick(r.key) }
+    return { ...r, color: PALETTE[i], pts: pick(r) }
   }).sort((a, b) => rows.indexOf(rows.find(x => x.key === a.key)) - rows.indexOf(rows.find(x => x.key === b.key)))
 }
 

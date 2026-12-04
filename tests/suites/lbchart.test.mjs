@@ -92,19 +92,41 @@ t('and every sort control redraws it', (m.match(/lbChartRepaint\(\)/g) ?? []).le
 t('the desktop sort too, not only the phone one', /window\.__lbSort = function[\s\S]*?lbChartRepaint\(\)/.test(m))
 t('a repaint, not a refetch: all three metrics came down together', lc.includes('export function lbChartRepaint()') && /switching between them is a repaint, never a request/.test(lc))
 t('each sort names what it plots and whether it is money', ['roe:', 'net:', 'value:'].every(k => lc.includes(k)) && lc.includes('money: true') && lc.includes('money: false'))
-t('a value chart is not forced to show 0 — it would squash every line', /value: \{ key: 'value', zero: false/.test(lc))
+t('a value chart is not forced to show 0 — it would squash every line', /value: +\{ key: 'value',[^}]*zero: false/.test(lc))
 t('a return and a profit both keep 0 on the axis, since both are measured from nothing',
-  /roe: +\{ key: 'roe', +zero: true/.test(lc) && /net: +\{ key: 'net', +zero: true/.test(lc))
+  /roe: +\{ key: 'roe',[^}]*zero: true/.test(lc) && /net: +\{ key: 'net',[^}]*zero: true/.test(lc))
 t('dollars are formatted as dollars, not as a percentage', lc.includes('const fmtUsd') && lc.includes('const fmtVal'))
 t('nothing still prints a raw percentage for a dollar metric',
   !/fmtPct\(/.test(lc.replace(/const fmtPct[^\n]*\n/, '').replace(/const fmtVal[^\n]*\n/, '')))
 t('an account with no curve for the chosen metric is left out, not drawn at zero',
-  lc.includes('pick(r.key)?.length >= 2'))
+  lc.includes('pick(r)?.length >= 2'))
+
+console.log('-- the line ends on the number printed beside it --')
+// "Hype2 is kinda mismatching, and maybe some others." The chart drew Hyperliquid's chained
+// return while the row printed the board's ROE -- profit over money put in -- and on an account
+// drained and reloaded those disagree by hundreds of points: Spartan read -46.3% against +224.5%.
+t('ROE is drawn from the PROFIT curve, not the chained return', /roe: +\{ key: 'roe', +from: 'net'/.test(lc))
+t('and each line is held to its row', lc.includes('function anchor(pts, mk, row)') && lc.includes('const target = row?.[mk.key]'))
+t('a ratio for the two that start from nothing', /roe:[^}]*scale: true/.test(lc) && /net:[^}]*scale: true/.test(lc))
+// The board's account value includes spot and the portfolio's does not -- an account reading
+// $302 on the board is $0.00 of perp equity, and scaling a ratio to zero is not a number.
+t('an offset for the balance that does not', /value:[^}]*scale: false/.test(lc) && lc.includes('const d = target - end'))
+// An account that has made nothing has a return of nothing: a flat line on zero, not no line.
+// Only a curve ending at nothing while its ROW claims something is undrawable, and that is a
+// disagreement between two sources that no scaling can honestly fix.
+t('a profit of nothing is not scaled up to a profit of something',
+  lc.includes('return Math.abs(target) <= 1e-6 ? pts : null'))
+t('but an account that made nothing still gets its flat zero', lc.includes('Math.abs(target) <= 1e-6 ? pts'))
+t('a row with no figure draws no line, as the board prints no number',
+  lc.includes('if (!Number.isFinite(target)) return null'))
+t('the board hands the chart its own figures', m.includes('roe: accountRoe(r), net: num(r.netPnl), value: num(r.accountValue)'))
+t('which is the same ROE the board sorts and prints', m.includes("import { accountRoe,") && /sortBy === 'roe'\) return compareRoe/.test(m))
+t('the chart names the metric as the sort chip does', /label: \['ROE', 'ROE'\]/.test(lc))
 // serve-prod keeps the Real board's round on disk for fifteen minutes, so for a quarter of an
 // hour after this shipped every client was handed the OLD shape: a bare array of return points.
 // Read as "this account has no curve", that blanked the chart on its own default sort.
 t('a round cached before the metrics existed is still read as the return it is',
-  /Array\.isArray\(w\) \? \(mk\.key === 'roe' \? w : null\) : w\?\.\[mk\.key\]/.test(lc))
+  lc.includes("if (Array.isArray(w)) return mk.key === 'roe' ? w : null"))
 t('and the server TTL that makes that window possible is still what it was', /const LBS_TTL = 15 \* 60_000/.test(sp))
 t('phone: every board leaves a slot under its category bar', m.includes("_lbModeBar() + lbChartSlot(lbcMode) + header") && m.includes("const lbcMode = opts.known ? 'popular' : opts.paper ? 'paper' : 'real'"))
 t('desktop: Real, Popular and Paper each leave one', ["lbChartSlot('real')", "lbChartSlot('popular')", "lbChartSlot('paper')"].every(s => m.includes(s)))

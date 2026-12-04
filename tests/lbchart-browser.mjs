@@ -41,14 +41,16 @@ const SERIES = Object.fromEntries(ACCTS.map((k, i) => [k.addr.toLowerCase(), { a
   // NOT a scalar multiple of roe. The chart scales each metric to its own data, so a net curve
   // that was just "roe times 4500" drew a path identical to the pixel -- correct of the chart,
   // and useless as a test. It has to differ in SHAPE.
-  net: line(0).map(([t], d) => [t, Math.round((i - 2) * 9000 * Math.sin(d / 7))]),
+  net: line(0).map(([t], d) => [t, Math.round((i + 1) * 9000 * Math.sin(d / 7) + (i + 1) * 300 * d)]),
   value: line(0).map(([t], d) => [t, 1e6 * (i + 2) + d * 5000]),
 } }]))
 // Fourteen paper accounts: Net PnL falls as Value rises, so the two sorts pick different tens.
 const PN = 14
 const PAPER = Array.from({ length: PN }, (_, i) => ({ name: 'Pacct' + String(i).padStart(2, '0'), equity: 1000 + i * 10, pnl: 100 - i * 5, unrealizedPnl: 0, fills: 3, createdAt: now - 40 * DAY }))
 const PSERIES = Object.fromEntries(PAPER.map((r, i) => [r.name.toLowerCase(), { allTime: {
-  roe: line(i % 2 ? 0.05 * i : -0.04 * i), net: line(i % 2 ? 7 * i : -5 * i), value: line(0).map(([t], d) => [t, 1000 + i * 10 + d]),
+  // No account flat at zero: a row that claims profit while its curve shows none is a
+  // contradiction the chart refuses to draw, which is right of it and wrong of a fixture.
+  roe: line(i % 2 ? 0.05 * i : -0.04 * i), net: line(i % 2 ? 7 * (i + 1) : -5 * (i + 1)), value: line(0).map(([t], d) => [t, 1000 + i * 10 + d]),
 } }]))
 const MIDS = { BTC: '90000', HYPE: '40' }
 const UNIVERSE = Object.keys(MIDS).map(name => ({ name, szDecimals: 2, maxLeverage: 20 }))
@@ -168,14 +170,14 @@ for (const [label, opts] of [['mobile', { viewport: { width: 430, height: 930 },
   await waitFor(p, 'the value chart', (s) => (document.querySelector(`${s} .lbc-title`)?.textContent ?? '') === 'Account value', S)
   const asValue = await shape(S)
   await p.evaluate(() => window.__lbSort('roe'))
-  await waitFor(p, 'the roe chart', (s) => (document.querySelector(`${s} .lbc-title`)?.textContent ?? '') === 'Return', S)
+  await waitFor(p, 'the roe chart', (s) => (document.querySelector(`${s} .lbc-title`)?.textContent ?? '') === 'ROE', S)
   const asRoe = await shape(S)
 
   ok(`${label}: the chart redraws when the sort changes, on a board where every line already fits`,
     asRoe.d.length > 0 && asRoe.d !== asNet.d && asNet.d !== asValue.d && asRoe.d !== asValue.d,
     [asRoe.d.length, asNet.d.length, asValue.d.length])
   ok(`${label}: it says which metric it is showing`,
-    [asRoe.title, asNet.title, asValue.title].join('|') === 'Return|Net PnL|Account value',
+    [asRoe.title, asNet.title, asValue.title].join('|') === 'ROE|Net PnL|Account value',
     [asRoe.title, asNet.title, asValue.title])
   ok(`${label}: ROE is a percentage`, asRoe.axis.every(x => x.endsWith('%')) && asRoe.axis.length >= 2, asRoe.axis)
   ok(`${label}: Net PnL is money`, asNet.axis.every(x => x.includes('$')) && asNet.axis.length >= 2, asNet.axis)
@@ -188,6 +190,42 @@ for (const [label, opts] of [['mobile', { viewport: { width: 430, height: 930 },
   // A return and a profit are both measured FROM nothing, so 0 stays on those.
   ok(`${label}: a return chart keeps its zero line`, asRoe.axis.some(x => /^0(\.0)?%$/.test(x)), asRoe.axis)
   ok(`${label}: switching sort is a repaint, not another round trip`, seriesAsked.length === seriesCalls, [seriesCalls, seriesAsked.length])
+
+  // "Hype2 is kinda mismatching, and maybe some others." A line must END on the figure printed
+  // beside it. The chart drew Hyperliquid's chained return while the row printed the board's ROE
+  // -- profit over money put in -- and on an account drained and reloaded those disagree by
+  // hundreds of points. The legend's figure IS the line's last point, so checking it against the
+  // board's own arithmetic is checking the drawn line against the printed number.
+  const legendAt = async (by) => {
+    await p.evaluate((b) => window.__lbSort(b), by)
+    const want = by === 'roe' ? 'ROE' : by === 'net' ? 'Net PnL' : 'Account value'
+    await waitFor(p, `the ${by} chart`, (a) => (document.querySelector(`${a[0]} .lbc-title`)?.textContent ?? '') === a[1], [S, want])
+    return p.evaluate((s) => Object.fromEntries([...document.querySelectorAll(`${s} .lbc-leg`)]
+      .map(b => [b.dataset.lbcFocus, b.querySelector('b')?.textContent.trim()])), S)
+  }
+  // The fixture's rows: accountValue 1e6*(i+2), netPnl 1e5*(N-i). The board's ROE is
+  // netPnl / (accountValue - netPnl), so every line's end is arithmetic, not a redraw.
+  const wantRoe = Object.fromEntries(ACCTS.map((k, i) => {
+    const value = 1e6 * (i + 2), net = 1e5 * (N - i), basis = value - net
+    const roe = (net / basis) * 100
+    return [k.addr.toLowerCase(), (roe > 0 ? '+' : '') + (Math.abs(roe) >= 100 ? Math.abs(roe).toFixed(0) : Math.abs(roe).toFixed(1)) + '%']
+  }))
+  // Order matters: the block above left the board on roe, and pressing the sort you are already
+  // on flips the direction instead of choosing it. roe is asked for LAST.
+  const gotNet = await legendAt('net')
+  const wantNet = Object.fromEntries(ACCTS.map((k, i) => {
+    const v = 1e5 * (N - i)
+    return [k.addr.toLowerCase(), (v > 0 ? '+$' : '$') + (v / 1e3).toFixed(0) + 'k']
+  }))
+  ok(`${label}: and every Net PnL line ends on its row's Net PnL`,
+    Object.keys(gotNet).every(k => gotNet[k] === wantNet[k]), { gotNet, wantNet })
+  const gotVal = await legendAt('value')
+  const wantVal = Object.fromEntries(ACCTS.map((k, i) => [k.addr.toLowerCase(), '$' + ((1e6 * (i + 2)) / 1e6).toFixed(1) + 'M']))
+  ok(`${label}: and every Account value line ends on its row's value`,
+    Object.keys(gotVal).every(k => gotVal[k] === wantVal[k]), { gotVal, wantVal })
+  const gotRoe = await legendAt('roe')
+  ok(`${label}: every ROE line ends on its row's own ROE, not on a chained return`,
+    Object.keys(gotRoe).every(k => gotRoe[k] === wantRoe[k]), { gotRoe, wantRoe })
   // A round cached before the metrics existed is a bare array of return points. serve-prod keeps
   // the Real board's round on disk for fifteen minutes, so this is exactly what every client saw
   // for the first quarter hour after the change shipped -- and reading it as "no curve" blanked
@@ -198,7 +236,7 @@ for (const [label, opts] of [['mobile', { viewport: { width: 430, height: 930 },
     return [Array.isArray(pickRoe(ser.a.allTime, 'roe')), pickRoe(ser.a.allTime, 'net'), pickRoe({ roe: [1], net: [2] }, 'net')]
   }), [true, null, [2]])
   if (process.argv.includes('--shot')) {
-    for (const [by, title] of [['net', 'Net PnL'], ['value', 'Account value'], ['roe', 'Return']]) {
+    for (const [by, title] of [['net', 'Net PnL'], ['value', 'Account value'], ['roe', 'ROE']]) {
       await p.evaluate((b) => window.__lbSort(b), by)
       await waitFor(p, `the ${by} chart`, (a) => (document.querySelector(`${a[0]} .lbc-title`)?.textContent ?? '') === a[1], [S, title])
       const box = await p.locator(`${S} .lbc`).boundingBox()
