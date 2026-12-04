@@ -2401,7 +2401,7 @@ export function renderManagePositions(perpState, allMids) {
   }
 
   if (positions.length === 0) {
-    tbody.innerHTML = emptyRow(10, '📭', 'No open positions')
+    tbody.innerHTML = emptyRow(10, '', 'No open positions')
     return
   }
 
@@ -3344,10 +3344,20 @@ export function renderTransfers(ledger, filter = 'all', addr = null) {
 }
 
 // ─── HELPERS ──────────────────────────────────────────────────────────────────
+/**
+ * An empty table.
+ *
+ * The icon is OPTIONAL, and left out when nothing honestly says "this list is empty". A wrong
+ * icon is worse than none: this is where the positions table drew a mailbox, which is about
+ * mail and not about trades. Every other empty positions list in the app is plain text already
+ * (ov-empty here, lb-no-pos and ma-section-empty in main.js, explorerview, liqdeposit), so
+ * text alone is the convention and the mailbox was the exception. See _emptyTeach() in
+ * src/main.js. .empty-icon carries its own margin, so dropping the div leaves no gap behind.
+ */
 function emptyRow(cols, icon, text) {
   return `<tr><td colspan="${cols}">
     <div class="empty-state">
-      <div class="empty-icon">${icon}</div>
+      ${icon ? `<div class="empty-icon">${icon}</div>` : ''}
       <div class="empty-text">${text}</div>
     </div>
   </td></tr>`

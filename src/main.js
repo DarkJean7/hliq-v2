@@ -14644,18 +14644,25 @@ function _mobVCoinIcon(coin) {
 /**
  * The empty state for a list that teaches what the list is for.
  *
- * The icon says what is EMPTY, and is the caller's to choose. It was one hardcoded seedling for
- * every one of these, which reads as growth and had nothing to do with the list under it — an
- * odd thing to meet above an account down 41% on the day. Nothing here is a forecast.
+ * The icon is OPTIONAL and the caller's to choose, and the default is NONE on purpose: a
+ * caller that says nothing gets no icon rather than a wrong one.
  *
- * Match emptyRow() in src/render.js, which is the same empty state on the desktop tables and
- * has had an icon per list since long before this: positions 📭, orders 📋, spot 💰, history 📈.
- * The two shells show the same list to the same person; they should not disagree about it.
- * tests/suites/emptyicon.test.mjs holds them together.
+ * It was one hardcoded seedling for every one of these — growth, over a list that had nothing
+ * to do with growth, above an account down 41% on the day. The replacement for the positions
+ * list was a mailbox, which is no better: a mailbox is about mail. There is no glyph that
+ * means "you hold no trades", so that list now has none, which is what the app's five other
+ * empty positions lists already do (ov-empty and emptyRow in render.js, lb-no-pos and
+ * ma-section-empty below, explorerview, liqdeposit) — all plain text. The title already says
+ * it in words.
+ *
+ * An icon that does carry information stays: orders 📋 is a list of pending instructions, and
+ * in render.js spot is 💰 and history 📈. Where both shells draw the same list they must
+ * agree about it, which tests/suites/emptyicon.test.mjs asserts — including that an empty
+ * positions list is bare in both.
  */
-function _emptyTeach(title, body, icon = '📭') {
+function _emptyTeach(title, body, icon = '') {
   return `<div style="padding:40px 24px;text-align:center;max-width:360px;margin:0 auto">
-    <div style="font-size:34px;margin-bottom:8px;opacity:.7">${icon}</div>
+    ${icon ? `<div style="font-size:34px;margin-bottom:8px;opacity:.7">${icon}</div>` : ''}
     <div style="font-size:15px;font-weight:800;margin-bottom:6px">${esc(title)}</div>
     <div style="font-size:13px;line-height:1.6;color:var(--muted)">${esc(body)}</div>
     <div style="display:flex;gap:8px;justify-content:center;margin-top:16px;flex-wrap:wrap">
@@ -21209,7 +21216,7 @@ function _mobVRenderContent(tick = false) {
     _initLongPressAlerts()   // hold-press a position card → quick price alert (idempotent)
     const allPos = state.perpState?.assetPositions ?? []
     const rawPos = allPos.filter(ap => parseFloat(ap.position.szi ?? 0) !== 0)
-    if (!rawPos.length) { el.innerHTML = _emptyTeach('No open trades yet', 'A “position” is a trade you\'ve opened. Tap Trade to make your first one — or practice with fake money first.', '📭'); return }
+    if (!rawPos.length) { el.innerHTML = _emptyTeach('No open trades yet', 'A “position” is a trade you\'ve opened. Tap Trade to make your first one — or practice with fake money first.'); return }
     const pos = [...rawPos].sort((a, b) => {
       const pa = a.position, pb = b.position
       if (_mobVPosSortBy === 'name') {
