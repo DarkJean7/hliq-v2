@@ -170,7 +170,17 @@ for (const [label, opts] of [['phone', { ...devices['iPhone 14 Pro'] }], ['deskt
 
   await p.click('.ag-card[data-ag="momentum"] [data-ag-open]')
   await waitFor(p, 'the card opens', () => !!document.querySelector('.ag-card[data-ag="momentum"] .ag-body'))
-  const body = await p.evaluate(() => {
+  // "make the bot standings positions and journal be extendable and by default collapsed".
+  const folded = await p.evaluate(() => {
+    const c = document.querySelector('.ag-card[data-ag="momentum"]')
+    return { secs: [...c.querySelectorAll('[data-ag-sec]')].map(b => [b.dataset.agSec, b.getAttribute('aria-expanded'), b.querySelector('.ag-sec-n')?.textContent]),
+      pos: c.querySelectorAll('.ag-pos').length, jr: !!c.querySelector('.ag-journal') }
+  })
+  t(`${label}: positions and journal start collapsed, with their counts`, folded, { secs: [['momentum:pos', 'false', '2'], ['momentum:jr', 'false', '2']], pos: 0, jr: false })
+  await p.click('.ag-card[data-ag="momentum"] [data-ag-sec="momentum:pos"]')
+  await p.click('.ag-card[data-ag="momentum"] [data-ag-sec="momentum:jr"]')
+  await waitFor(p, 'both sections open', () => !!document.querySelector('.ag-card[data-ag="momentum"] .ag-journal') && !!document.querySelector('.ag-card[data-ag="momentum"] .ag-pos'))
+  const body =await p.evaluate(() => {
     const c = document.querySelector('.ag-card[data-ag="momentum"]')
     return { rules: /30-day trends/.test(c.querySelector('.ag-blurb')?.textContent ?? ''), pos: c.querySelectorAll('.ag-pos').length,
       stop: /Stop132\.000/.test(c.querySelector('.ag-pos').textContent), jr: c.querySelectorAll('.ag-journal tbody tr').length,

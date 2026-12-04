@@ -29,6 +29,14 @@ function ago(ms, T) {
 }
 
 let data = null, err = null, timer = null, open = new Set(), T = (en) => en
+// "make the bot standings positions and journal be extendable and by default collapsed": which
+// of a card's sections are expanded ("<id>:pos", "<id>:jr"). Kept here, not in the DOM, so the
+// minute's repaint does not fold them back up.
+const secOpen = new Set()
+function secHtml(a, key, title, count, inner) {
+  const k = `${a.id}:${key}`, on = secOpen.has(k)
+  return `<button type="button" class="ag-sec${on ? ' on' : ''}" data-ag-sec="${esc(k)}" aria-expanded="${on}"><span class="ag-sec-car">${on ? '▾' : '▸'}</span>${title}<i class="ag-sec-n">${count}</i></button>${on ? inner : ''}`
+}
 let focus = null                     // the bot picked on the chart: its line on top, the rest faded
 // "make the bot pit chart expandable": the chart opened over the whole screen. Its layer hangs off
 // document.body, not the tab, so no transformed ancestor can trap its position: fixed.
@@ -168,10 +176,8 @@ function cardHtml(a, hodl, rank) {
       <p class="ag-when">${a.last ? T(`Last look ${ago(now - a.last, T)} ago`, `Última revisión hace ${ago(now - a.last, T)}`) : ''}${a.next ? ` · ${T('next', 'próxima')} ${a.next <= now ? T('within a minute', 'en un minuto') : T(`in ${ago(a.next - now, T)}`, `en ${ago(a.next - now, T)}`)}` : ''} · ${a.lev}× · ${T(`up to ${a.max} positions`, `hasta ${a.max} posiciones`)}</p>
       ${followHtml(a)}
       ${a.personal ? rektHtml(a, { T, dev: isDevMode(), draft: rkDraft, status: rkStatus, ctlStatus: rkCtl, width: chartWidth() - 24 }) : ''}
-      <h4>${T('Positions', 'Posiciones')}</h4>
-      ${pos ? `<div class="ag-poss">${pos}</div>` : `<p class="ag-none">${T('Flat — nothing qualifies right now.', 'Sin posiciones — nada califica ahora mismo.')}</p>`}
-      <h4>${T('Journal', 'Diario')}</h4>
-      ${jr ? `<div class="ag-tbl-wrap" data-dragscroll><table class="ag-tbl ag-journal"><thead><tr><th>${T('When', 'Cuándo')}</th><th>${T('Action', 'Acción')}</th><th>${T('Market', 'Mercado')}</th><th>${T('Price', 'Precio')}</th><th>${T('Size', 'Tamaño')}</th><th>${T('Value', 'Valor')}</th><th>PnL</th><th>${T('Why', 'Por qué')}</th></tr></thead><tbody>${jr}</tbody></table></div>` : `<p class="ag-none">${T('No trades yet.', 'Aún sin operaciones.')}</p>`}
+      ${secHtml(a, 'pos', T('Positions', 'Posiciones'), ps.length, pos ? `<div class="ag-poss">${pos}</div>` : `<p class="ag-none">${T('Flat — nothing qualifies right now.', 'Sin posiciones — nada califica ahora mismo.')}</p>`)}
+      ${secHtml(a, 'jr', T('Journal', 'Diario'), J.length, jr ? `<div class="ag-tbl-wrap" data-dragscroll><table class="ag-tbl ag-journal"><thead><tr><th>${T('When', 'Cuándo')}</th><th>${T('Action', 'Acción')}</th><th>${T('Market', 'Mercado')}</th><th>${T('Price', 'Precio')}</th><th>${T('Size', 'Tamaño')}</th><th>${T('Value', 'Valor')}</th><th>PnL</th><th>${T('Why', 'Por qué')}</th></tr></thead><tbody>${jr}</tbody></table></div>` : `<p class="ag-none">${T('No trades yet.', 'Aún sin operaciones.')}</p>`)}
     </div>` : ''}
   </div>`
 }
@@ -317,6 +323,8 @@ function wire(ov) {
       const b = e.target.closest('[data-ag-open]')
       if (b) { const id = b.dataset.agOpen; open.has(id) ? open.delete(id) : open.add(id); paint() }
       if (e.target.closest('[data-ag-expand]')) { expanded = !expanded; expanded ? paintFull() : closeFull(); return }
+      const sc = e.target.closest('[data-ag-sec]')
+      if (sc) { const k = sc.dataset.agSec; secOpen.has(k) ? secOpen.delete(k) : secOpen.add(k); paint(); return }
       const f = e.target.closest('[data-ag-focus]')
       if (f) { const id = f.dataset.agFocus; focus = focus === id ? null : id; paint() }
       if (e.target.closest('[data-rk-save]')) saveRekt(e.target.closest('[data-rk-form]'))
