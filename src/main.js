@@ -14647,6 +14647,11 @@ function _mobVCoinIcon(coin) {
  * The icon says what is EMPTY, and is the caller's to choose. It was one hardcoded seedling for
  * every one of these, which reads as growth and had nothing to do with the list under it — an
  * odd thing to meet above an account down 41% on the day. Nothing here is a forecast.
+ *
+ * Match emptyRow() in src/render.js, which is the same empty state on the desktop tables and
+ * has had an icon per list since long before this: positions 📭, orders 📋, spot 💰, history 📈.
+ * The two shells show the same list to the same person; they should not disagree about it.
+ * tests/suites/emptyicon.test.mjs holds them together.
  */
 function _emptyTeach(title, body, icon = '📭') {
   return `<div style="padding:40px 24px;text-align:center;max-width:360px;margin:0 auto">
@@ -21432,7 +21437,7 @@ function _mobVRenderContent(tick = false) {
 
   if (_mobVActiveTab === 'orders') {
     const rawOrders = state.openOrders ?? []
-    if (!rawOrders.length) { el.innerHTML = _emptyTeach('No open orders', 'Orders are trades waiting to happen at a price you set (like “buy if it drops to $X”). You don\'t have any pending.', '🧾'); return }
+    if (!rawOrders.length) { el.innerHTML = _emptyTeach('No open orders', 'Orders are trades waiting to happen at a price you set (like “buy if it drops to $X”). You don\'t have any pending.', '📋'); return }
     // Orders are static (price/size fixed until filled or cancelled), so on a tick skip the
     // rebuild entirely unless the order set changed. Include select-mode so the UI still reacts.
     if (_mobVTickSkip(tick, 'ord:' + _mobVOrdSelMode + ':' + [...rawOrders].map(o => `${o.oid}:${o.sz}:${o.limitPx}:${o.triggerPx}:${_mobVOrdSel.has(o.oid) ? 1 : 0}`).join('|'))) return
