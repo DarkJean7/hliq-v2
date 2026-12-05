@@ -8913,6 +8913,7 @@ function switchTab(name, btn) {
   if (name === 'forest')  window.__openMarketReplay(document.getElementById('deskForest'))
   if (name === 'journal') window.__openJournal(document.getElementById('deskJournal'))
   if (name === 'explorer') window.__openExplorer(null, document.getElementById('deskExplorer'))
+  if (name === 'flows') window.__openFlows(document.getElementById('deskFlows'))
   // Replay has no tab of its own on desktop any more -- it renders inside Portfolio,
   // which is the thing it replays. The mobile shell still routes 'replay' as a tab, so
   // both names are honoured here.
@@ -13343,6 +13344,11 @@ window.__openExplorer = (addr = null, host = null) => import('./explorerview.js'
   allMetas: state.allMetas ?? null,
   visit: (a) => window.__lbVisitWallet?.(a),
   copy: (a, name) => window.__lbCopyTrade?.(a, name || a.slice(0, 6) + '…' + a.slice(-4)),
+}))
+// Whale Flows (src/flowsview.js): what known entities moved, on Hyperliquid and on-chain. Research.
+window.__openFlows = (host = null) => import('./flowsview.js').then(m => m.openFlows({
+  T: _T, host: host instanceof Element ? host : null,
+  visit: (a) => window.__lbVisitWallet?.(a),
 }))
 window.__openJournal = (host = null) => import('./journalview.js').then(m => m.openJournal({
   host: host instanceof Element ? host : null,

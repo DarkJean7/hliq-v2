@@ -22,6 +22,8 @@ import { buildRevenue, verifyRevenue, cgForHyperliquid, cgMarketsUrl, CG_PAGES, 
 import { buildDexes, buildCexes, LLAMA_DEXVOL_URL, CEX_CIK, secFactsUrl, sharesFromFacts } from './src/exchanges.js'
 import { refreshMacro, buildMacro, macroHasData, MACRO_UA } from './src/macro.js'
 import { KNOWN, knownRow } from './src/lbknown.js'
+import { BTC_KNOWN } from './src/btcknown.js'
+import { snapOf, addSnap, hlFlows, byCoin, btcFlows, WINDOWS as FLOW_WINDOWS } from './src/flowcalc.js'
 import { emptyLog, cleanSubmission, addEntry, dueEntries, gradeDue, recordOf, compact, hasEntry, callAt, OL_HOURS } from './src/outlooklog.js'
 import { createOracleLogger } from './src/oraclelogger.js'
 import { createAgentRunner, latestReadings } from './src/agentrunner.js'
@@ -205,6 +207,113 @@ function popRefresh() {
   })().finally(() => { popInflight = null; try { if (readFileSync(POP_LOCK, 'utf8') === String(process.pid)) unlinkSync(POP_LOCK) } catch {} }).catch(e => console.warn('[lb-known] refresh failed:', e.message)).finally(() => { popInflight = null })
   return popInflight
 }
+// ── Whale Flows (Research → src/flowsview.js; maths in src/flowcalc.js) ─────────────────────
+// What known entities MOVED -- net flow, never "sold" (see flowcalc.js for why).
+// Hyperliquid: one clearinghouseState (weight 2) per Popular-board account (src/lbknown.js), 1.5 s
+// apart, every 15 minutes -- about 18 weight a round -- kept as eight days of position snapshots;
+// the flow is the change in position. On a TIMER, not on demand like the Popular round: a 24-hour
+// flow needs a snapshot from 24 hours ago, which nobody asks for in advance.
+// On-chain BTC (src/btcknown.js): every 30 minutes from mempool.space -- not Hyperliquid's budget --
+// each address and its newest confirmed transactions, a page (25) at a time, 1 s apart, until past
+// seven days or FLOWS_BTC_PAGES; a window the walk did not reach is reported partial.
+// One worker fetches (lock file), every worker reads the file. A 429 stops that half's round.
+const FLOWS_FILE = join(__dirname, 'data', 'whale-flows.json')
+const FLOWS_LOCK = FLOWS_FILE + '.lock'
+const FLOWS_HL_EVERY = 15 * 60_000, FLOWS_BTC_EVERY = 30 * 60_000, FLOWS_BTC_PAGES = 8
+let flowsData = null, flowsInflight = null, flowsBody = null, flowsMtime = 0
+const flowsSleep = (ms) => new Promise(r => setTimeout(r, ms))
+function flowsFromDisk() {
+  try {
+    const m = statSync(FLOWS_FILE).mtimeMs
+    if (m === flowsMtime && flowsData) return
+    const d = JSON.parse(readFileSync(FLOWS_FILE, 'utf8'))
+    flowsMtime = m
+    if (d && (!flowsData || (d.savedAt ?? 0) >= (flowsData.savedAt ?? 0))) { flowsData = d; flowsBody = null }
+  } catch {}
+}
+async function mempoolJson(path) {
+  const r = await fetch('https://mempool.space/api' + path, { signal: AbortSignal.timeout(15_000) })
+  if (r.status === 429) { const e = new Error('rate limited'); e.rateLimited = true; throw e }
+  if (!r.ok) throw new Error('HTTP ' + r.status)
+  return r.json()
+}
+function flowsRefresh() {
+  // Cleared in the first finally, like popRefresh's (tests/suites/inflight.test.mjs).
+  if (flowsInflight) return flowsInflight
+  flowsInflight = (async () => {
+    flowsFromDisk()
+    const d = flowsData ? structuredClone(flowsData) : { hl: { at: 0, snaps: {}, failed: [] }, btc: { at: 0, rows: {}, px: null } }
+    const dueHl = Date.now() - (d.hl?.at ?? 0) >= FLOWS_HL_EVERY - 30_000
+    const dueBtc = Date.now() - (d.btc?.at ?? 0) >= FLOWS_BTC_EVERY - 30_000
+    if (!dueHl && !dueBtc) return
+    try { if (Date.now() - statSync(FLOWS_LOCK).mtimeMs < 5 * 60_000) return } catch {}
+    try { mkdirSync(dirname(FLOWS_FILE), { recursive: true }); writeFileSync(FLOWS_LOCK, String(process.pid)) } catch {}
+    if (dueHl) {
+      const snaps = { ...(d.hl?.snaps ?? {}) }, failed = []
+      let i = 0
+      for (const { addr } of KNOWN) {
+        try {
+          if (i++) await flowsSleep(POP_GAP)
+          const cs = await popInfo({ type: 'clearinghouseState', user: addr })
+          const t = Date.now()
+          snaps[addr] = addSnap(snaps[addr], t, snapOf(cs), t)
+        } catch (e) {
+          failed.push(addr)
+          if (e.rateLimited) { for (const k of KNOWN.slice(i)) failed.push(k.addr); break }
+        }
+      }
+      d.hl = { at: Date.now(), snaps, failed }
+    }
+    if (dueBtc) {
+      const rows = { ...(d.btc?.rows ?? {}) }
+      let px = d.btc?.px ?? null
+      try { px = parseFloat((await popInfo({ type: 'allMids' })).BTC) || px } catch {}
+      for (const k of BTC_KNOWN) {
+        try {
+          const a = await mempoolJson('/address/' + k.addr)
+          const bal = ((a.chain_stats?.funded_txo_sum ?? 0) - (a.chain_stats?.spent_txo_sum ?? 0)) / 1e8
+          const txs = []
+          let complete = false, last = null
+          for (let p = 0; p < FLOWS_BTC_PAGES; p++) {
+            await flowsSleep(1000)
+            const page = await mempoolJson('/address/' + k.addr + '/txs/chain' + (last ? '/' + last : ''))
+            txs.push(...page)
+            const oldest = page.at(-1)
+            // Fewer than a page: the start of its history. Or past the longest window: enough.
+            if (page.length < 25 || !oldest || oldest.status?.block_time * 1000 < Date.now() - FLOW_WINDOWS['7d']) { complete = true; break }
+            last = oldest.txid
+          }
+          rows[k.addr] = { at: Date.now(), bal, flows: btcFlows(txs, k.addr, Date.now(), complete), complete }
+        } catch (e) {
+          // Keep what it had, marked stale: not dropped, and not shown as current.
+          if (rows[k.addr]) rows[k.addr] = { ...rows[k.addr], stale: true }
+          if (e.rateLimited) break
+        }
+        await flowsSleep(1000)
+      }
+      d.btc = { at: Date.now(), rows, px }
+    }
+    d.savedAt = Date.now()
+    flowsData = d; flowsBody = null
+    try { writeAtomic(FLOWS_FILE, JSON.stringify(d)) } catch {}
+  })().finally(() => { flowsInflight = null; try { if (readFileSync(FLOWS_LOCK, 'utf8') === String(process.pid)) unlinkSync(FLOWS_LOCK) } catch {} }).catch(e => console.warn('[whale-flows] refresh failed:', e.message)).finally(() => { flowsInflight = null })
+  return flowsInflight
+}
+/** What /whale-flows sends: flows computed now from the snapshots, the sources with each row. */
+function flowsPayload(d) {
+  const now = Date.now()
+  const failed = new Set(d.hl?.failed ?? [])
+  const hl = KNOWN.map(k => {
+    const snaps = d.hl?.snaps?.[k.addr] ?? []
+    return { addr: k.addr, name: k.name, tag: k.tag, src: k.src, url: k.url, flows: hlFlows(snaps, now),
+      since: snaps[0]?.[0] ?? null, stale: failed.has(k.addr) }
+  })
+  const btc = BTC_KNOWN.map(k => ({ ...k, ...(d.btc?.rows?.[k.addr] ?? { flows: null }) }))
+  return { at: d.savedAt ?? null, hlAt: d.hl?.at || null, btcAt: d.btc?.at || null, hl, coins: byCoin(hl), btc, btcPx: d.btc?.px ?? null }
+}
+setTimeout(() => { flowsRefresh() }, 20_000).unref?.()
+setInterval(() => { flowsRefresh() }, 5 * 60_000).unref?.()
+
 // The Real board's performance lines (/lb-series?board=real): a round like Popular's, over the
 // wallets the board lists (hliq-strat's /api/leaderboard, hidden ones never), one portfolio call
 // each. An account that fails keeps the line it had.
@@ -1531,6 +1640,17 @@ createServer((req, res) => {
   // fetches. Real: a round of its own over the board's wallets, paced gentler than Popular's, at
   // most every fifteen minutes and only while someone is looking. Paper: from the stores this
   // server already holds (linked accounts and the agents; src/paperview.js), no Hyperliquid call.
+  // ── /whale-flows: Research → Whale Flows (src/flowsview.js) ─────────────────────────────────
+  if (url === '/whale-flows') {
+    if (req.method !== 'GET') { res.writeHead(405).end(); return }
+    flowsFromDisk()
+    // null, not empty rows: "the first round has not run" is not "nobody moved anything".
+    if (!flowsData) { flowsRefresh(); return res.writeHead(503, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end('{"hl":null,"btc":null}') }
+    flowsBody ??= JSON.stringify(flowsPayload(flowsData))
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=60' }).end(flowsBody)
+    return
+  }
+
   if (url === '/lb-series') {
     if (req.method !== 'GET') { res.writeHead(405).end(); return }
     const send = (code, obj) => res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(obj))
