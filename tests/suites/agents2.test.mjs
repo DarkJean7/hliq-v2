@@ -80,7 +80,7 @@ console.log('-- each 2.0 against its v1 flaw --')
   // Proposed at 4×; the backtest said 4× is what lost the money (Bull 2.0: −68% at 4×, +23% at 1×).
   t('leverage as the 2× backtest chose: 2× trend/Oracle bots, 1× Dip and Breakout', ['oracle2', 'momentum2', 'funding2', 'scalper2', 'bull2', 'bear2'].every(id => bot(id).lev === 2) && bot('dip2').lev === 1 && bot('breakout2').lev === 1)
   // Oracle 3.0 (src/oracle3.js) and Insolvent Index (src/indexbot.js) joined the list after them; they are still all in it.
-  t('they run live, beside v1 and Rekt-01', fs.readFileSync('src/agentrunner.js', 'utf8').includes('export const ALL_AGENTS = [...AGENTS, ...AGENTS_V2, oracle3, oracle3x3, indexBot, rektAgent]'))
+  t('they run live, beside v1 and Rekt-01', fs.readFileSync('src/agentrunner.js', 'utf8').includes('export const ALL_AGENTS = [...AGENTS, ...AGENTS_V2, oracle3, oracle3x3, oracle4, indexBot, rektAgent]'))
 
   // Bull: v1 sat out a falling week. 2.0 buys what beats BTC while in its own uptrend.
   const btcDown = mk(80, i => 100 - i * 0.1)

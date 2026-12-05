@@ -24,7 +24,7 @@ import { randomBytes } from 'node:crypto'
 import { AGENTS, planOf, sizeFor, maxDrawdown, thin } from './agents.js'
 import { marketFor } from './paperhost.js'
 import { splitAdjusted, AGENTS_V2 } from './agents2.js'
-import { oracle3, oracle3x3 } from './oracle3.js'
+import { oracle3, oracle3x3, oracle4 } from './oracle3.js'
 import { indexBot } from './indexbot.js'
 import { rektAgent, cleanConfig, initLearn } from './rekt.js'
 import { maxRunupPct } from './runup.js'
@@ -57,7 +57,7 @@ const sideOf = (szi) => (szi > 0 ? 'long' : 'short')
 // Oracle 3.0 is 1.0 with profit-taking (src/oracle3.js), on its own $1,000 like the rest; 3.0x3 is
 // the same bot at 3× leverage, beside it.
 // Insolvent Index trades only the featured "insolvent" index (src/indexbot.js).
-export const ALL_AGENTS = [...AGENTS, ...AGENTS_V2, oracle3, oracle3x3, indexBot, rektAgent]
+export const ALL_AGENTS = [...AGENTS, ...AGENTS_V2, oracle3, oracle3x3, oracle4, indexBot, rektAgent]
 
 export function createAgentRunner({ dir, paperHost, post, readings = () => ({}), fastReadings = () => ({}), indexOf = () => null, oracleDir, now = () => Date.now(), log = console, agents = ALL_AGENTS, rng = Math.random }) {
   mkdirSync(dir, { recursive: true })

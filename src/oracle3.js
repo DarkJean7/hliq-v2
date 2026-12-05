@@ -39,6 +39,8 @@ export const ORACLE3 = {
   against: 40,         // a 1h call this strong the other way counts as turning against
   fourth: 50,          // the fourth slot is for calls this strong
   risk: 0.05,          // a new position may lose at most this share of the account at its stop
+  uncapAt: null,       // Oracle 4.0: a call at least this strong is opened without the risk cap
+  stopOnFade: false,   // Oracle 4.0: the stop stays put while the call is still strong
 }
 
 export function makeOracle3(P = ORACLE3, o = {}) {
@@ -71,7 +73,8 @@ export function makeOracle3(P = ORACLE3, o = {}) {
         // with a 15% stop like one with a 5% stop: SOPH and CRDO each risked ~10% of the account,
         // and they, not the winner, are where the run from +19% back to +8% went.
         const third = eq * 0.98 * this.lev / this.slots
-        const notional = !(eq > 0) ? undefined : P.risk ? Math.min(third, P.risk * eq / (stopPct / 100)) : third
+        const capped = P.risk && !(P.uncapAt && Math.abs(r.score) >= P.uncapAt)
+        const notional = !(eq > 0) ? undefined : capped ? Math.min(third, P.risk * eq / (stopPct / 100)) : third
         return { coin, side: r.score > 0 ? 'long' : 'short', stopPct, notional, why: `Oracle 24h call ${r.score > 0 ? '+' : ''}${r.score}` }
       }
       const out = fill(keep, strong(40).map(entry), this.slots, ctx)
@@ -113,16 +116,19 @@ export function scaleOut(h, s, fast, eq, P = ORACLE3, now = Date.now()) {
   const tier = h.tier ?? 0
   const next = P.steps[tier]
   const f1 = fast && Number.isFinite(fast.score) && now - (fast.t ?? 0) < 3 * HOUR ? dir * fast.score : null
+  const against = f1 != null && f1 <= -P.against
   if (next && share >= next.at) {
-    const against = f1 != null && f1 <= -P.against
     const frac = s >= P.strong && !against ? P.small : P.big
     const reason = against ? `1h call turned against (${fast.score > 0 ? '+' : ''}${fast.score})` : s >= P.strong ? `call still strong` : `call faded`
     out.trim = { frac, tier: tier + 1, why: `+${(share * 100).toFixed(1)}% of the account: ${Math.round(frac * 100)}% off, ${reason}` }
   }
   // The stop follows the steps taken (and the one being taken now): break-even at the first, then a
   // share of the best move seen. agentrunner.js only ever tightens it, never past the mark.
+  // Oracle 4.0 (stopOnFade): not while the call is still strong and the 1h call agrees — a run like
+  // BVIV's is left room to run, and the stop catches up the moment the call fades or turns.
   const done = out.trim ? out.trim.tier : tier
-  if (done > 0) {
+  const room = P.stopOnFade && s >= P.strong && !against
+  if (done > 0 && !room) {
     const px = h.entryPx + P.steps[done - 1].lock * (bestPx - h.entryPx)
     if (long ? px < h.mark : px > h.mark) out.stopPx = px
   }
@@ -134,4 +140,20 @@ export const oracle3x3 = makeOracle3(ORACLE3, {
   id: 'oracle3x3', name: 'Oracle 3.0x3', color: '#facc15', lev: 3,
   blurb: ['Oracle 3.0 at 3× leverage instead of 2×, and nothing else changed: the same entries, exits, profit-taking and 4th slot, on its own $1,000 so the two compare leverage alone. Positions are a third of the account at 3× — except that, like 3.0, a new one may lose at most 5% of the account at its stop, so a call with a wide stop is sized the same as in 3.0.',
           'El Oráculo 3.0 con apalancamiento 3× en vez de 2×, y nada más cambia: mismas entradas, salidas, toma de ganancias y 4.ª posición, con sus propios $1,000 para comparar solo el apalancamiento. Cada posición es un tercio de la cuenta a 3× — salvo que, como en 3.0, una nueva puede perder como mucho el 5% de la cuenta en su stop, así que una lectura con stop amplio se dimensiona igual que en 3.0.'],
+})
+
+/**
+ * Oracle 4.0: "make those changes to the v4", after BVIV. 1.0 and 3.0 took the same +93 BVIV call
+ * on 12-03; 1.0 held 11.48 and was +$617 when it reached $116, 3.0 opened 7.1 (its risk cap — BVIV's
+ * stop was wide), trimmed three times, and the stop it had trailed up sold the rest at ~$95 on a dip:
+ * +$184 in all. Two changes to 3.0, nothing else:
+ *   - a call of 90 or more opens at the full third of the account, without the 5% risk cap;
+ *   - the stop stays where it opened while the 24h call is still strong (40+) and the 1h call has
+ *     not turned against it. Trims still happen; the stop catches up (break-even, then a share of
+ *     the best move) once the call fades or turns.
+ */
+export const oracle4 = makeOracle3({ ...ORACLE3, uncapAt: 90, stopOnFade: true }, {
+  id: 'oracle4', name: 'Oracle 4.0', color: '#e879f9',
+  blurb: ['Oracle 3.0 that lets a strong winner run. Same entries, exits and profit-taking at +5%, +10% and +15% of the account, with two changes: a call of 90 or more opens at the full third of the account (no 5% risk cap), and the stop is not moved up while the 24h call is still strong and the 1-hour call agrees — it catches up to break-even and then to a share of the best profit once the call fades or turns.',
+          'El Oráculo 3.0 que deja correr a una ganadora fuerte. Mismas entradas, salidas y toma de ganancias a +5%, +10% y +15% de la cuenta, con dos cambios: una lectura de 90 o más abre con el tercio completo de la cuenta (sin el tope de riesgo del 5%), y el stop no se sube mientras la lectura de 24 h siga fuerte y la de 1 h esté de acuerdo — se pone al día (precio de entrada y luego parte de la mejor ganancia) cuando la lectura se debilita o se vuelve en contra.'],
 })

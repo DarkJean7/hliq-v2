@@ -13,7 +13,7 @@
 import fs from 'node:fs'
 import { simulate } from './_oraclesim.mjs'
 import { AGENTS } from '../src/agents.js'
-import { makeOracle3, ORACLE3 } from '../src/oracle3.js'
+import { makeOracle3, ORACLE3, oracle3x3, oracle4 } from '../src/oracle3.js'
 
 const arg = (k) => (process.argv.find(a => a.startsWith(`--${k}=`)) || '').split('=')[1]
 const log = JSON.parse(fs.readFileSync(arg('log'))), candles = JSON.parse(fs.readFileSync(arg('candles')))
@@ -27,6 +27,11 @@ const seed = [
 const V = {
   'Oracle 1.0': o1,
   'Oracle 3.0': makeOracle3(),
+  'Oracle 3.0x3': oracle3x3,
+  'Oracle 4.0': oracle4,
+  '4.0, risk cap kept': makeOracle3({ ...ORACLE3, stopOnFade: true }),
+  '4.0, stop as 3.0': makeOracle3({ ...ORACLE3, uncapAt: 90 }),
+  '3.0x3, risk cap 7.5%': makeOracle3({ ...ORACLE3, risk: 0.075 }, { lev: 3 }),
   '3.0, no 4th slot': { ...makeOracle3(), max: 3 },
   '3.0, no risk cap': makeOracle3({ ...ORACLE3, risk: null }),
   '3.0, risk cap 4%': makeOracle3({ ...ORACLE3, risk: 0.04 }),

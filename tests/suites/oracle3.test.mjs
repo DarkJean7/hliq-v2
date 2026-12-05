@@ -5,7 +5,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import { join } from 'node:path'
-import { oracle3, oracle3x3, scaleOut, ORACLE3 } from '../../src/oracle3.js'
+import { oracle3, oracle3x3, oracle4, scaleOut, ORACLE3 } from '../../src/oracle3.js'
 import { AGENTS } from '../../src/agents.js'
 import { createAgentRunner } from '../../src/agentrunner.js'
 import { createPaperHost } from '../../src/paperhost.js'
@@ -50,7 +50,26 @@ console.log('-- Oracle 3.0x3: the same bot at 3× --')
   const calm = oracle3x3.decide(ctx({ readings: { A: R(70, 0.02) } }))[0], wild = oracle3x3.decide(ctx({ readings: { A: R(70, 0.10) } }))[0]
   t('a calm call: a third of the account at 3×, 1.5 times the size 3.0 opens',Math.abs(calm.notional - 1000 * 0.98 * 3 / 3) < 1e-6, calm)
   t('a wild one: the 5% risk cap of 3.0 still binds, so the same size as 3.0',Math.abs(wild.notional - oracle3.decide(ctx({ readings: { A: R(70, 0.10) } }))[0].notional) < 1e-6, wild)
-  t('in the live list beside 3.0', fs.readFileSync('src/agentrunner.js', 'utf8').includes('oracle3, oracle3x3, indexBot'))
+  t('in the live list beside 3.0', fs.readFileSync('src/agentrunner.js', 'utf8').includes('oracle3, oracle3x3, oracle4, indexBot'))
+}
+
+console.log('-- Oracle 4.0: 3.0 that lets a strong winner run --')
+{
+  // "make those changes to the v4", after 3.0 sold BVIV at ~$95 while 1.0 held it to $116.
+  t('its own id, name and colour, at 2× like 3.0', oracle4.id === 'oracle4' && oracle4.name === 'Oracle 4.0' && oracle4.lev === 2 && oracle4.color !== oracle3.color && oracle4.color !== oracle3x3.color)
+  const w90 = oracle4.decide(ctx({ readings: { A: R(93, 0.10) } }))[0], w89 = oracle4.decide(ctx({ readings: { A: R(89, 0.10) } }))[0]
+  t('a call of 90+ opens at the full third, no risk cap (BVIV +93)', Math.abs(w90.notional - 1000 * 0.98 * 2 / 3) < 1e-6, w90)
+  t('below 90 the 5% cap still binds, as in 3.0', Math.abs(w89.notional * w89.stopPct / 100 - 50) < 1e-6 && Math.abs(oracle3.decide(ctx({ readings: { A: R(93, 0.10) } }))[0].notional * 15 / 100 - 50) < 1e-6, w89)
+  const P4 = { ...ORACLE3, uncapAt: 90, stopOnFade: true }
+  const h = (mark, o = {}) => ({ coin: 'A', side: 'long', entryPx: 100, mark, szi: 6.53, sz0: 6.53, bestPx: mark, tier: 0, ...o })
+  const strong = scaleOut(h(108), 60, null, 1000, P4, NOW)
+  t('a strong call: the trim still happens, the stop does not move', strong?.trim?.frac === 0.25 && strong.stopPx == null, strong)
+  t('3.0 on the same position moves its stop to break-even', scaleOut(h(108), 60, null, 1000, ORACLE3, NOW)?.stopPx === 100)
+  const faded = scaleOut(h(116, { tier: 2, bestPx: 120 }), 30, null, 1000, P4, NOW)
+  t('the call fades: the stop catches up to half the best move', faded?.stopPx === 110 && !faded.trim, faded)
+  const turned = scaleOut(h(116, { tier: 2, bestPx: 120 }), 60, { score: -50, t: NOW - H }, 1000, P4, NOW)
+  t('the 1h call turns against it: the stop catches up too', turned?.stopPx === 110, turned)
+  t('in the live list after 3.0x3', fs.readFileSync('src/agentrunner.js', 'utf8').includes('oracle3, oracle3x3, oracle4, indexBot'))
 }
 
 console.log('-- scaling out of a winner, by the signals --')
