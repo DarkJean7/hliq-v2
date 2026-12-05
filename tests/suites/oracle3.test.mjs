@@ -5,7 +5,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import { join } from 'node:path'
-import { oracle3, scaleOut, ORACLE3 } from '../../src/oracle3.js'
+import { oracle3, oracle3x3, scaleOut, ORACLE3 } from '../../src/oracle3.js'
 import { AGENTS } from '../../src/agents.js'
 import { createAgentRunner } from '../../src/agentrunner.js'
 import { createPaperHost } from '../../src/paperhost.js'
@@ -37,6 +37,20 @@ console.log('-- sized so the stop never costs more than 5% of the account --')
   const wild = oracle3.decide(ctx({ readings: { A: R(70, 0.10) } }))[0]          // 15% stop
   t('a calm call gets 1.0\'s third of the account (at 2×)', Math.abs(calm.notional - 1000 * 0.98 * 2 / 3) < 1e-6, calm)
   t('a wild one is cut so its 15% stop loses $50, not ~$100 (SOPH, CRDO)', Math.abs(wild.notional * wild.stopPct / 100 - 50) < 1e-6, wild)
+}
+
+console.log('-- Oracle 3.0x3: the same bot at 3× --')
+{
+  // "a clone of Oracle 3.0, except that this one instead of being in x2 leverage is going to be x3"
+  t('its own id, name and colour; 3× where 3.0 is 2×', oracle3x3.id === 'oracle3x3' && oracle3x3.name === 'Oracle 3.0x3' && oracle3x3.lev === 3 && oracle3.lev === 2 && oracle3x3.color !== oracle3.color)
+  t('everything else as in 3.0: slots, 4th slot, cadence, inputs', oracle3x3.slots === oracle3.slots && oracle3x3.max === oracle3.max && oracle3x3.every === oracle3.every && JSON.stringify(oracle3x3.uses) === JSON.stringify(oracle3.uses))
+  const rd = { A: R(70), B: R(-55), C: R(45), D: R(20) }
+  const a = oracle3.decide(ctx({ readings: rd })), b = oracle3x3.decide(ctx({ readings: rd }))
+  t('the same calls, the same sides, the same stops', JSON.stringify(a.map(w => [w.coin, w.side, w.stopPct])) === JSON.stringify(b.map(w => [w.coin, w.side, w.stopPct])))
+  const calm = oracle3x3.decide(ctx({ readings: { A: R(70, 0.02) } }))[0], wild = oracle3x3.decide(ctx({ readings: { A: R(70, 0.10) } }))[0]
+  t('a calm call: a third of the account at 3×, 1.5 times the size 3.0 opens',Math.abs(calm.notional - 1000 * 0.98 * 3 / 3) < 1e-6, calm)
+  t('a wild one: the 5% risk cap of 3.0 still binds, so the same size as 3.0',Math.abs(wild.notional - oracle3.decide(ctx({ readings: { A: R(70, 0.10) } }))[0].notional) < 1e-6, wild)
+  t('in the live list beside 3.0', fs.readFileSync('src/agentrunner.js', 'utf8').includes('oracle3, oracle3x3, indexBot'))
 }
 
 console.log('-- scaling out of a winner, by the signals --')

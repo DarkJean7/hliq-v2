@@ -101,12 +101,13 @@ try {
   const by = Object.fromEntries(s1.agents.map(a => [a.id, a]))
   // 18 since Bot Pit 2.0 (src/agents2.js): eight 2.0 bots beside the nine v1 and Rekt-01. 19 since
   // Oracle 3.0 (src/oracle3.js), 1.0 with profit-taking, joined them on its own $1,000. 20 with
-  // Insolvent Index (src/indexbot.js), which trades only the featured "insolvent" index.
-  t('summary: all twenty bots (nine v1, eight 2.0, Oracle 3.0, Insolvent Index, Rekt-01), each starting at $1,000', s1.agents.length === 20 && s1.agents.every(a => a.start === 1000))
+  // Insolvent Index (src/indexbot.js), which trades only the featured "insolvent" index. 21 with
+  // Oracle 3.0x3 (src/oracle3.js), 3.0 at 3× leverage.
+  t('summary: all twenty-one bots (nine v1, eight 2.0, Oracle 3.0 and 3.0x3, Insolvent Index, Rekt-01), each starting at $1,000', s1.agents.length === 21 && s1.agents.every(a => a.start === 1000))
   // "add the agents to the paper leaderboard with their names and besides the name "(agent)""
   const b1 = JSON.parse(fs.readFileSync(runner.boardFile, 'utf8'))
   const bh = b1.agents.find(a => a.id === 'hodl')
-  t('board: every agent as a paper row named "<name> (agent)"', b1.agents.length === 20 && b1.agents.every(a => a.row.agent && a.row.name.endsWith(' (agent)')) && bh.row.name === 'HODL BTC (agent)', b1.agents.map(a => a.row.name))
+  t('board: every agent as a paper row named "<name> (agent)"', b1.agents.length === 21 && b1.agents.every(a => a.row.agent && a.row.name.endsWith(' (agent)')) && bh.row.name === 'HODL BTC (agent)', b1.agents.map(a => a.row.name))
   t('board: the row a person\'s account posts — equity, PnL, track, HL-shaped positions', Math.abs(bh.row.equity - by.hodl.equity) < 1e-6 && Number.isFinite(bh.row.pnl) && bh.row.track && bh.row.positions[0]?.position?.coin === 'BTC' && Number.isFinite(bh.row.healthPct), bh.row)
   t('board: its trades, for Visit — open fills with tid and startPosition', bh.fills.length === 1 && bh.fills[0].tid && bh.fills[0].startPosition === '0', bh.fills)
   t('hodl bought BTC at 1×', by.hodl.positions.length === 1 && by.hodl.positions[0].coin === 'BTC' && by.hodl.positions[0].lev === 1, by.hodl.positions)

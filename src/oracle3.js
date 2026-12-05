@@ -22,6 +22,13 @@
  * The margin a trim frees is what "another better fitable play" runs on: a fourth slot opens, at
  * the size of a third of the account (capped by what is free, agentrunner.js), and only for a call
  * of 50 or more — so the room winners give back goes to a strong call, not to whatever is next.
+ *
+ * Oracle 3.0x3: "a clone of Oracle 3.0, except that this one instead of being in x2 leverage is going
+ * to be x3". The same factory with lev: 3 and nothing else changed — on its own $1,000 beside 3.0, so
+ * the pair is a straight comparison of leverage. Its positions are a third of the account at 3×
+ * (1.5× 3.0's), EXCEPT where 3.0's risk cap binds: a new position may still lose at most 5% of the
+ * account at its stop, so a call with a stop wider than ~5% is sized the same as 3.0's. That is the
+ * clone being exact, not an oversight — the cap is 3.0's rule, and leverage was the one thing asked.
  */
 const HOUR = 3600e3
 
@@ -34,10 +41,11 @@ export const ORACLE3 = {
   risk: 0.05,          // a new position may lose at most this share of the account at its stop
 }
 
-export function makeOracle3(P = ORACLE3) {
+export function makeOracle3(P = ORACLE3, o = {}) {
   return {
     id: 'oracle3', name: 'Oracle 3.0', color: '#22d3ee', lev: 2, max: 4, slots: 3, every: HOUR, uses: ['readings', 'fast'],
-    blurb: ['Oracle 1.0 with profit-taking. Same entries and exits (the 3 strongest 24h calls, score 40+), but a winner is scaled out as it grows: at +5%, +10% and +15% of the account it takes a quarter off while the call is still strong, half once it fades or the 1-hour call turns against it, and the stop follows — break-even first, then half of the best profit. The freed margin can open a 4th position, only on a call of 50 or more.',
+    ...o,
+    blurb: o.blurb ?? ['Oracle 1.0 with profit-taking. Same entries and exits (the 3 strongest 24h calls, score 40+), but a winner is scaled out as it grows: at +5%, +10% and +15% of the account it takes a quarter off while the call is still strong, half once it fades or the 1-hour call turns against it, and the stop follows — break-even first, then half of the best profit. The freed margin can open a 4th position, only on a call of 50 or more.',
             'El Oráculo 1.0 con toma de ganancias. Mismas entradas y salidas (las 3 lecturas de 24 h más fuertes, 40+), pero una ganadora se reduce a medida que crece: a +5%, +10% y +15% de la cuenta quita un cuarto si la lectura sigue fuerte, la mitad si se debilita o la lectura de 1 h se vuelve en contra, y el stop la sigue — primero a precio de entrada, luego a la mitad de la mejor ganancia. El margen liberado puede abrir una 4.ª posición, solo con lectura de 50 o más.'],
     decide(ctx) {
       const fresh = Object.entries(ctx.readings ?? {}).filter(([, r]) => r && Number.isFinite(r.score) && ctx.now - r.t < 6 * HOUR)
@@ -122,3 +130,8 @@ export function scaleOut(h, s, fast, eq, P = ORACLE3, now = Date.now()) {
 }
 
 export const oracle3 = makeOracle3()
+export const oracle3x3 = makeOracle3(ORACLE3, {
+  id: 'oracle3x3', name: 'Oracle 3.0x3', color: '#facc15', lev: 3,
+  blurb: ['Oracle 3.0 at 3× leverage instead of 2×, and nothing else changed: the same entries, exits, profit-taking and 4th slot, on its own $1,000 so the two compare leverage alone. Positions are a third of the account at 3× — except that, like 3.0, a new one may lose at most 5% of the account at its stop, so a call with a wide stop is sized the same as in 3.0.',
+          'El Oráculo 3.0 con apalancamiento 3× en vez de 2×, y nada más cambia: mismas entradas, salidas, toma de ganancias y 4.ª posición, con sus propios $1,000 para comparar solo el apalancamiento. Cada posición es un tercio de la cuenta a 3× — salvo que, como en 3.0, una nueva puede perder como mucho el 5% de la cuenta en su stop, así que una lectura con stop amplio se dimensiona igual que en 3.0.'],
+})
