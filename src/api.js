@@ -9,11 +9,13 @@ export const infoClient = new InfoClient({ transport })
 
 // Lazy WebSocket subscription client — used for live price (allMids) pushes so we don't
 // poll HL over REST for prices (which burns the weight budget). Auto-reconnects.
-let _subsClient = null
+let _subsClient = null, _wsTransport = null
 export function subsClient() {
-  if (!_subsClient) _subsClient = new SubscriptionClient({ transport: new WebSocketTransport() })
+  if (!_subsClient) { _wsTransport = new WebSocketTransport(); _subsClient = new SubscriptionClient({ transport: _wsTransport }) }
   return _subsClient
 }
+/** The reconnecting socket under subsClient(), for its 'close' events (src/histcover.js). */
+export const subsSocket = () => _wsTransport?.socket ?? null
 
 // HIP-3 internal tickers that differ from HL's canonical display names.
 // Keys are the prefixed HL coin names; values are what HL's own UI shows.

@@ -7,7 +7,8 @@ document.getElementById('bootStuck')?.remove()   // a boot slower than the 12 s 
 import { InfoClient, HttpTransport } from '@nktkas/hyperliquid'
 import { updateGameMode as _updateGameMode, gmOrdersInvalidate } from './game.js'
 import { initOnboarding } from './onboard.js'   // also registers window.__glossary/__openLearn/__startMainTour/__term
-import { loadAccountData, loadFundingData, buildAssetMap, infoClient, fetchAllMids, fetchHip3Mids, hip3DexNames, fetchFrontendOpenOrders, fetchClearinghouseState, hip3Rename, hip3Original, coinLabel, hlPool, subsClient, fetchAllFills, fetchAllFunding } from './api.js'
+import { loadAccountData, loadFundingData, buildAssetMap, infoClient, fetchAllMids, fetchHip3Mids, hip3DexNames, fetchFrontendOpenOrders, fetchClearinghouseState, hip3Rename, hip3Original, coinLabel, hlPool, subsClient, subsSocket, fetchAllFills, fetchAllFunding } from './api.js'
+import { createHistCover, gaps as _histGaps } from './histcover.js'
 // Metered at the funnel: every info request paces itself against HL's budget, and order
 // placement is counted but never delayed. See src/hlbudget.js.
 const _transport = meterTransport(new HttpTransport({ timeout: 30_000 }))
@@ -10034,6 +10035,18 @@ async function _stopAllAcctWs() {
 // throwing — so an un-normalised append would quietly understate funding instead of
 // failing loudly. Normalise on the way in.
 const _histWsSubs = new Map()   // addr(lower) -> ISubscription[]
+// Phase 04: which wallets the socket has kept complete, so the fan can skip their REST delta
+// (src/histcover.js). Lost on anything that could have dropped an event; a closed socket loses
+// every wallet's at once — the SDK resubscribes, but what happened while it was down never came.
+const _histCover = createHistCover()
+let _histCloseHooked = false
+function _histHookClose() {
+  if (_histCloseHooked) return
+  const sock = subsSocket()
+  if (!sock) return
+  sock.addEventListener('close', () => _histCover.clear())
+  _histCloseHooked = true
+}
 
 function _histNormFunding(row) {
   if (!row) return null
@@ -10053,7 +10066,9 @@ function _histNormFunding(row) {
 // looking current and starve the chart.
 function _histAppend(key, { fills, fundings } = {}) {
   const cur = _maHistCache2.get(key)
-  if (!cur) return false   // nothing stored yet — let the REST path establish the baseline
+  // Nothing stored yet — let the REST path establish the baseline. What this event carried is
+  // not in the store, so the socket vouches for this wallet only from now (src/histcover.js).
+  if (!cur) { _histCover.drop(key); return false }
   let next = cur, changed = false
   if (Array.isArray(fills) && fills.length) {
     const merged = _histMerge(cur.fills, fills, _histFillKey)
@@ -10077,19 +10092,24 @@ async function _startHistWs(entries) {
     const subs = []
     try {
       subs.push(await subsClient().userFills({ user: addr }, (ev) => {
-        if (!state.isAllAccounts || !Array.isArray(ev?.fills)) return
+        if (!Array.isArray(ev?.fills)) return
+        if (ev.isSnapshot) _histCover.mark(key, 'fills')
+        if (!state.isAllAccounts) { _histCover.drop(key); return }   // not stored: complete only from now
         if (_histAppend(key, { fills: ev.fills })) _acctWsSchedulePaint()
         _comboFillsLive(addr, ev.fills)
       }))
     } catch (err) { console.warn('[ws] userFills subscribe failed for', addr, err?.message) }
     try {
       subs.push(await subsClient().userFundings({ user: addr }, (ev) => {
-        if (!state.isAllAccounts || !Array.isArray(ev?.fundings)) return
+        if (!Array.isArray(ev?.fundings)) return
+        if (ev.isSnapshot) _histCover.mark(key, 'fundings')
+        if (!state.isAllAccounts) { _histCover.drop(key); return }
         if (_histAppend(key, { fundings: ev.fundings })) _acctWsSchedulePaint()
       }))
     } catch (err) { console.warn('[ws] userFundings subscribe failed for', addr, err?.message) }
     if (subs.length) _histWsSubs.set(key, subs)
   }
+  _histHookClose()
 }
 // "make the app reaction faster when a trade is made ... the celebration of a trade being closed,
 // history, calendar". The socket's fills went into the stored history only, and everything that
@@ -10112,6 +10132,7 @@ function _comboFillsLive(addr, raw) {
 }
 
 async function _stopHistWs() {
+  _histCover.clear()
   for (const subs of _histWsSubs.values()) {
     for (const s of subs) { try { await s?.unsubscribe?.() } catch {} }
   }
@@ -36810,6 +36831,37 @@ async function _histFundingFrom(addr, prior, info) {
   return _histMerge(prior, await fetchAllFunding(addr, from, { info }), _histFundKey)
 }
 
+// Phase 04's evidence (src/histcover.js). When a wallet the socket was vouching for does ask
+// REST — the hourly backstop — any row REST returns that the store lacks, from the window the
+// socket was responsible for, is one the socket missed. Reported either way, so the log says how
+// often the backstop came back clean, not only when it did not: kind=histgap, deduped by message.
+// What the fan writes, merged with what the store holds NOW: a socket append can land while a
+// fan is awaiting, and writing the copy it read at the start would erase that row. Before phase
+// 04 the next delta would have fetched it back; with the delta skipped, nothing would.
+function _histLive(key, fills, funding) {
+  const cur = _maHistCache2.get(key)
+  return { fills: _histMerge(cur?.fills, fills, _histFillKey), funding: _histMerge(cur?.funding, funding, _histFundKey) }
+}
+function _histCheckGap(key, addr, hc, fills, funding, restStart) {
+  if (!hc?.restAt || !_histCover.wasCovering(key, hc.restAt)) return
+  const gf = _histGaps(hc.fills, fills, _histFillKey, hc.restAt, restStart)
+  const gu = _histGaps(hc.funding, funding, _histFundKey, hc.restAt, restStart)
+  const missed = gf.length + gu.length
+  if (missed) _histCover.forget(key)   // trust nothing for this wallet until it resubscribes
+  try {
+    fetch('/api/error', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true,
+      body: JSON.stringify({
+        kind: 'histgap',
+        message: missed ? `socket missed history · fills=${gf.length} funding=${gu.length}` : 'backstop clean',
+        stack: `addr=${String(addr).slice(0, 8)} windowMin=${Math.round((restStart - hc.restAt) / 60000)}` +
+               (missed ? ` firstMissed=${new Date(Math.min(...[...gf, ...gu].map(r => r.time))).toISOString()}` : ''),
+        url: location.pathname,
+      }),
+    }).catch(() => {})
+  } catch {}
+}
+
 /**
  * Roughly what one wallet's cold fan costs: clearinghouseState (2) + spotClearinghouseState
  * (2) + frontendOpenOrders, portfolio, fills and funding at 20 each.
@@ -36890,6 +36942,10 @@ async function _lbFetchResults(entries) {
     // above, but on a cache miss it's re-read AFTER the portfolio snapshot (see below).
     let csNow = cs
     const _histFresh = _hc && Date.now() - _hc.ts < _MA_HIST_TTL2
+    // When the last COMPLETE fills+funding read started: everything up to then is in the store.
+    // Moves only when both halves of a read succeed (a fallback to userFills is the last 2,000,
+    // not everything). Phase 04 trusts the socket for what came after it (src/histcover.js).
+    let _restAt = _hc?.restAt ?? null
     if (_histFresh && _maFillsStale) {
       // Post-action: refresh the activity log AND re-anchor the snapshot+anchor pair.
       //
@@ -36904,13 +36960,18 @@ async function _lbFetchResults(entries) {
       //
       // Re-reading both puts the wallet back on HL's own number. One weight-2 portfolio
       // call, and only for the wallet that was just acted on.
+      // Always asks, socket or not: after the user's own trade the row must show it now, and the
+      // socket can be a beat behind the action that triggered this.
+      const _rs = Date.now()
+      let _okF = false, _okU = false
       const [p2, f2, fu2] = await Promise.all([
         info.portfolio({ user: entry.addr }).catch(() => null),
-        _histFillsFrom(entry.addr, _hc.fills, info)
+        _histFillsFrom(entry.addr, _hc.fills, info).then(r => { _okF = true; return r })
           .catch(() => info.userFills({ user: entry.addr }).catch(() => _hc.fills ?? [])),
-        _histFundingFrom(entry.addr, _hc.funding, info).catch(() => _hc.funding ?? []),
+        _histFundingFrom(entry.addr, _hc.funding, info).then(r => { _okU = true; return r }).catch(() => _hc.funding ?? []),
       ])
       fills = f2; funding = fu2
+      if (_okF && _okU) _restAt = _rs
       if (p2) {
         // Anchor is read AFTER the snapshot and stored with it — same pairing rule the
         // cache-miss branch below depends on. Never one without the other.
@@ -36918,12 +36979,12 @@ async function _lbFetchResults(entries) {
         try { csNow = await info.clearinghouseState({ user: entry.addr }) } catch { csNow = cs }
         _perpAtHist = parseFloat(csNow.marginSummary?.accountValue ?? 0)
         _bookAtHist = mtmBook([...(csNow.assetPositions ?? []), ..._bookHip3()])
-        _histSet(key, { portfolio, fills, funding, perpAtHist: _perpAtHist, bookAtHist: _bookAtHist, ts: Date.now() })
+        _histSet(key, { portfolio, ..._histLive(key, fills, funding), perpAtHist: _perpAtHist, bookAtHist: _bookAtHist, ts: Date.now(), restAt: _restAt })
       } else {
         // Snapshot fetch failed — keep the cached pair rather than mixing a fresh anchor
         // with a stale snapshot, which is the exact mismatch this branch exists to avoid.
         ;({ portfolio, perpAtHist: _perpAtHist, bookAtHist: _bookAtHist } = _hc)
-        _histSet(key, { portfolio, fills, funding, perpAtHist: _perpAtHist, bookAtHist: _bookAtHist, ts: _hc.ts })
+        _histSet(key, { portfolio, ..._histLive(key, fills, funding), perpAtHist: _perpAtHist, bookAtHist: _bookAtHist, ts: _hc.ts, restAt: _restAt })
       }
     } else if (_histFresh) {
       ({ portfolio, fills, funding, perpAtHist: _perpAtHist, bookAtHist: _bookAtHist } = _hc)
@@ -36933,16 +36994,25 @@ async function _lbFetchResults(entries) {
       // — still spares the whole GENESIS walk; only a wallet never seen on this device pays
       // full price, and only once. On error keep what we already had rather than dropping to
       // an empty array, which would throw away good history over a transient failure.
+      //
+      // Phase 04: and when the socket has delivered every fill and funding row since the last
+      // complete read (src/histcover.js), the store already IS the delta — skip both calls, two
+      // weight-20 requests plus their per-row weight, per wallet, every eight minutes. Only the
+      // portfolio snapshot is read, as it is not a log. Once an hour it asks anyway, and checks.
+      const _skip = !!_hc && _histCover.covered(key, _hc.restAt)
+      const _rs = Date.now()
+      let _okF = false, _okU = false
       ;[portfolio, fills, funding] = await Promise.all([
         // null on failure, NOT []. An empty portfolio was stored below as fresh history, so one
         // failed read left the wallet with no ledger figure for the whole eight-minute TTL and
         // the combined Net PnL said "waiting for every wallet" all that time ("sometimes some
         // cards like in this case the net pnl"). Empty is not the same as unknown.
         info.portfolio({ user: entry.addr }).catch(() => null),
-        _histFillsFrom(entry.addr, _hc?.fills, info)
+        _skip ? Promise.resolve(_hc.fills ?? []) : _histFillsFrom(entry.addr, _hc?.fills, info).then(r => { _okF = true; return r })
           .catch(() => info.userFills({ user: entry.addr }).catch(() => _hc?.fills ?? [])),
-        _histFundingFrom(entry.addr, _hc?.funding, info).catch(() => _hc?.funding ?? []),
+        _skip ? Promise.resolve(_hc.funding ?? []) : _histFundingFrom(entry.addr, _hc?.funding, info).then(r => { _okU = true; return r }).catch(() => _hc?.funding ?? []),
       ])
+      if (!_skip && _okF && _okU) { _histCheckGap(key, entry.addr, _hc, fills, funding, _rs); _restAt = _rs }
     }
     if (!_histFresh && portfolio == null) {
       // The read failed. Fall back to the last snapshot WITH its own anchor (the pair must stay
@@ -36953,7 +37023,7 @@ async function _lbFetchResults(entries) {
         _perpAtHist = parseFloat(cs.marginSummary?.accountValue ?? 0)
         _bookAtHist = mtmBook([...(cs.assetPositions ?? []), ..._bookHip3()])
       }
-      _histSet(key, { ...(_hc ?? {}), portfolio: _hc?.portfolio ?? [], fills, funding, perpAtHist: _hc?.perpAtHist, bookAtHist: _hc?.bookAtHist, ts: _hc?.ts ?? 0 })
+      _histSet(key, { ...(_hc ?? {}), portfolio: _hc?.portfolio ?? [], ..._histLive(key, fills, funding), perpAtHist: _hc?.perpAtHist, bookAtHist: _hc?.bookAtHist, ts: _hc?.ts ?? 0, restAt: _restAt })
     } else if (!_histFresh) {
       // Perp account value AT the moment this portfolio snapshot was taken — the anchor that
       // keeps the (now-cached) snapshot time-aligned with the live perp delta below.
@@ -36970,7 +37040,7 @@ async function _lbFetchResults(entries) {
       _bookAtHist = mtmBook([...(csNow.assetPositions ?? []), ..._bookHip3()])
       // Snapshot and anchor are written together, never one without the other — that pairing
       // is what the double-counting note above depends on, and it must hold on disk too.
-      _histSet(key, { portfolio, fills, funding, perpAtHist: _perpAtHist, bookAtHist: _bookAtHist, ts: Date.now() })
+      _histSet(key, { portfolio, ..._histLive(key, fills, funding), perpAtHist: _perpAtHist, bookAtHist: _bookAtHist, ts: Date.now(), restAt: _restAt })
     }
     const positions        = csNow.assetPositions ?? []
     const allTimePort      = (portfolio ?? []).find(p => p[0] === 'allTime')
