@@ -359,6 +359,9 @@ export function createAgentRunner({ dir, paperHost, post, readings = () => ({}),
     }
   }
 
+  /** Unrealized across a summarized account's open positions. */
+  const upnlOf = (acct) => (acct?.positions ?? []).reduce((x, p) => x + (Number(p.upnl) || 0), 0)
+
   /** The board: every agent's account now, its curve and its journal → dir/summary.json. */
   function summarize(st, mk) {
     const t = now()
@@ -370,7 +373,7 @@ export function createAgentRunner({ dir, paperHost, post, readings = () => ({}),
         reconcile(P, a, as)
         const ps = P.paperPerpState()
         return {
-          equity: P.paperEquity(), deposited: P.paperDeposited(),
+          equity: P.paperEquity(), deposited: P.paperDeposited(), funding: P.paperFundingTotal(),
           // What a position row on the Trade screen shows. liq null is HL's "cannot be liquidated on
           // price alone", not zero; funding is the cashflow (+ received), HL's sinceOpen negated.
           positions: ps.assetPositions.map(({ position: p }) => ({ coin: p.coin, szi: Number(p.szi), entryPx: Number(p.entryPx), mark: P.paperMark(p.coin), upnl: Number(p.unrealizedPnl), lev: p.leverage?.value ?? null, value: Number(p.positionValue),
@@ -392,8 +395,19 @@ export function createAgentRunner({ dir, paperHost, post, readings = () => ({}),
         since: curve[0]?.[0] ?? t,
         equity: acct.equity, start: acct.deposited, ret: (acct.equity / acct.deposited - 1) * 100,
         maxDD: maxDrawdown(curve), maxUp: maxRunupPct(curve) ?? 0, trades: closed.length, wins: closed.filter(j => j.pnl > 0).length,
-        // A trim (profit taken off a position kept) is realized, but not a trade of its own.
-        realized: [...closed, ...as.journal.filter(j => j.kind === 'trim' && Number.isFinite(j.pnl))].reduce((x, j) => x + j.pnl, 0), cash: Number.isFinite(acct.cash) ? acct.cash : null,
+        // Realized is DERIVED, not summed from the journal.
+        //
+        // It used to be the journal's own close and trim entries added up, and that left the card
+        // not adding up: "if the account started at 1k, the unrealized and realized does not total
+        // ~$1700". Funding never appears in the journal — it settles hourly against the balance —
+        // and for the Oracle it was +$249 of a $769 gain, a third of the bot's whole result,
+        // invisible. The journal is also capped at JOURNAL_KEEP, so the sum silently lost its
+        // oldest trades on top of that.
+        //
+        // Taken from the books instead, the four numbers reconcile by construction:
+        //   equity = deposited + realized + funding + unrealized
+        realized: acct.equity - acct.deposited - upnlOf(acct) - (acct.funding ?? 0),
+        funding: acct.funding ?? 0, cash: Number.isFinite(acct.cash) ? acct.cash : null,
         positions: acct.positions, stops: acct.stops, last: as.last, next: as.last + a.every,
         curve: thin(curve, 400), journal: as.journal.slice(-80).reverse(),
       })

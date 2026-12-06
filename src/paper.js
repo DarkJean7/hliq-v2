@@ -540,6 +540,16 @@ export function paperLedger() { return paperStore().ledger ?? [] }
 
 /** userFunding — raw HL shape, so parseFunding() consumes it unchanged. */
 export function paperFundingHistory() { return paperStore().funding ?? [] }
+/**
+ * All funding this account has ever settled, + = received.
+ *
+ * Not the sum of paperFundingHistory(): that log keeps only the last 500 settlements, which on an
+ * hourly rate is about three weeks of one position. The total is accumulated as it is charged.
+ */
+export function paperFundingTotal() {
+  const s = paperStore()
+  return Number(s.fundingTotal ?? (s.funding ?? []).reduce((a, e) => a + (Number(e?.delta?.usdc) || 0), 0)) || 0
+}
 
 /**
  * Accrue funding on open perp positions. Settles hourly like Hyperliquid, and the
@@ -574,6 +584,11 @@ export function paperAccrueFunding(force = false) {
     if (!Number.isFinite(paid) || paid === 0) continue
 
     s.balance      -= paid                      // cashflow = −paid
+    // A RUNNING total, because s.funding below is capped at 500 entries: anything that adds the
+    // log up is right until the account is a few weeks old and then quietly drifts. Seeded from
+    // whatever the log still holds the first time this runs on an existing account, so only
+    // settlements already pushed off the end are lost — once.
+    s.fundingTotal  = (s.fundingTotal ?? (s.funding ?? []).reduce((a, e) => a + (Number(e?.delta?.usdc) || 0), 0)) - paid
     p.fundingPaid   = (p.fundingPaid ?? 0) + paid
     s.funding       = s.funding ?? []
     s.funding.unshift({ time: now, delta: {

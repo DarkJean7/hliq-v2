@@ -167,8 +167,13 @@ t('its journal scrolls sideways (data-dragscroll); positions are cards that wrap
   t('no fixed overlay left: only the expanded chart is fixed', !view.includes('agentArenaOverlay') && fixed.length === 1 && fixed[0].startsWith('.ag-full {'), fixed) }
 const runnerSrc = fs.readFileSync('src/agentrunner.js', 'utf8')
 t('a position carries liq price (null kept, not 0), margin, cross and funding', runnerSrc.includes("liq: p.liquidationPx == null ? null : Number(p.liquidationPx), margin: Number(p.marginUsed)") && runnerSrc.includes("funding: -Number(p.cumFunding?.sinceOpen ?? 0)"))
-// Realized now adds Oracle 3.0's trims (profit taken off a position it keeps) to the closes and stops.
-t('stops say which is a take-profit; realized PnL and free cash are on the row', runnerSrc.includes("tp: o.tpsl === 'tp'") && runnerSrc.includes("realized: [...closed, ...as.journal.filter(j => j.kind === 'trim' && Number.isFinite(j.pnl))].reduce((x, j) => x + j.pnl, 0)"))
+// Realized is no longer summed from the journal at all. It was closes + Oracle 3.0's trims added
+// up, which left the Bot Pit card not adding up: funding settles hourly against the balance and
+// never reaches the journal, so the Oracle's +$249 of carry — a third of its whole return — was
+// missing from the card, and the journal's JOURNAL_KEEP cap would have lost old trades on top.
+// It is derived from the books now, so equity = deposited + realized + funding + unrealized by
+// construction (tests/suites/agentfunding.test.mjs).
+t('stops say which is a take-profit; realized PnL and free cash are on the row', runnerSrc.includes("tp: o.tpsl === 'tp'") && runnerSrc.includes('realized: acct.equity - acct.deposited - upnlOf(acct)') && runnerSrc.includes('cash: Number.isFinite(acct.cash)'))
 t('.gitignore keeps the arena\'s data (and its secret) out of the repo', /^\/?data\/?$/m.test(fs.readFileSync('.gitignore', 'utf8')) || fs.readFileSync('.gitignore', 'utf8').includes('data/'))
 
 fs.rmSync(dir, { recursive: true, force: true })

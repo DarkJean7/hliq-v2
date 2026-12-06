@@ -175,6 +175,10 @@ function cardHtml(a, hodl, rank) {
       ${kv(T('Equity', 'Capital'), usd(a.equity))}
       ${kv(T('Unrealized PnL', 'PnL no realizado'), sgnUsd(upnl), cls(upnl))}
       ${kv(T('Realized PnL', 'PnL realizado'), Number.isFinite(a.realized) ? sgnUsd(a.realized) : '—', cls(a.realized))}
+      ${/* Funding is its own line because it is not trading: a short in a crowded market is paid
+            to hold, and for the Oracle that carry was a third of everything it made. A bot whose
+            return is mostly this column is a carry trade wearing a direction call. */ ''}
+      ${kv(T('Funding', 'Financiamiento'), Number.isFinite(a.funding) ? sgnUsd(a.funding) : '—', cls(a.funding))}
       ${kv(T('vs HODL BTC', 'vs HODL BTC'), vs == null ? '—' : sgnPct(vs), cls(vs))}
       ${kv(T('Max drawdown', 'Caída máx.'), a.maxDD > 0 ? '−' + a.maxDD.toFixed(1) + '%' : '0%')}
       ${(() => { const up = Number.isFinite(a.maxUp) ? a.maxUp : maxRunupPct(a.curve); return kv(T('Max upside', 'Subida máx.'), up == null ? '—' : up > 0 ? '+' + up.toFixed(1) + '%' : '0%', up > 0 ? 'pos' : '') })()}
