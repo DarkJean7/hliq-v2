@@ -26,6 +26,8 @@ t('a card whose title is still a template falls back to its label', M.includes("
 t('the phone order row puts only the side under the size', (M.match(/\$\{esc\(_ocOrdUnit\((o|g)\.coin\)\)\}/g) || []).length === 2)
 t('and nowhere repeats the whole label there', !/mob-v-row-pct" style="color:var\(--muted\)">\$\{esc\(_ocCoinLabel/.test(M))
 t('a phone row name is held to two lines in its own column', CSS.includes('.mob-v-row-info > .mob-v-row-name { display: -webkit-box; -webkit-line-clamp: 2;') && CSS.includes('overflow-wrap: anywhere'))
+t('the trade panel\'s Buy/Sell button names the side through _ocSideName, not the raw "template:{shortNameB}"',
+  M.includes("const sideName = _ocSideName(o?.sideSpecs?.[side]?.name, side === 0 ? 'Yes' : 'No', o ? _ocDesc(o) : null)") && !/sideSpecs\?\.\[side\]\?\.name \|\|/.test(M))
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed')
 process.exit(fail ? 1 : 0)

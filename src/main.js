@@ -40981,7 +40981,9 @@ function _ocRefreshAction(id) {
   const mode = panel.dataset.mode || 'buy'
   const side = parseInt(panel.dataset.side ?? 0)
   const o    = (_ocLiveOutcomes ?? []).find(x => String(x.outcome) === String(id))
-  const sideName = (o?.sideSpecs?.[side]?.name || (side === 0 ? 'Yes' : 'No')).toUpperCase()
+  // Through _ocSideName like every other side label: a game-winner market names its sides
+  // "template:{shortNameB}", and the button read "BUY TEMPLATE:{SHORTNAMEB}" instead of "BUY MIA".
+  const sideName = _ocSideName(o?.sideSpecs?.[side]?.name, side === 0 ? 'Yes' : 'No', o ? _ocDesc(o) : null).toUpperCase()
   actionBtn.textContent = (mode === 'buy' ? 'BUY ' : 'SELL ') + sideName
   actionBtn.className   = 'oc-action-btn ' + (side === 0 ? 'oc-action-yes' : 'oc-action-no')
   _ocSyncBalRow(panel)
