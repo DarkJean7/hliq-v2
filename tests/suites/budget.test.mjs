@@ -140,7 +140,7 @@ console.log(nl + '-- and the app actually paces with it --')
   // Ask and claim in the same step. One wallet's fan fires six requests through Promise.all;
   // spending after the wait let all six read the same level and all six go at once.
   t('weight is claimed before the wait, not after',
-    /const ms = endpoint === 'info'[\s\S]{0,80}budget\.spend\(w\)[\s\S]{0,120}await new Promise/.test(bud))
+    /const ms = endpoint === 'info'[\s\S]{0,80}budget\.spend\(w[,)][\s\S]{0,140}await new Promise/.test(bud))
   t('why that race mattered is on the record', bud.includes('check-then-act race'))
   // /exchange shares the budget, so it is counted — but throttling trading to protect the
   // dashboard would invert the entire point.
@@ -154,7 +154,7 @@ console.log(nl + '-- and the app actually paces with it --')
   // rest of the app just spent.
   t('the fixed stagger is gone', !cli.includes('entries.length > 4 ? 650 : 350'))
   t('why it could not work is on the record', cli.includes('It could not work: the right gap depends on'))
-  t('a real 429 empties the model', cli.includes("_hlLastTripReason = 'real-429'; _hlBudget.drain()"))
+  t('a real 429 empties the model', cli.includes("_hlLastTripReason = 'real-429'; _hlSnapTrip(); _hlBudget.drain()"))
   t('the per-wallet cost is derived from the documented weights, not guessed',
     cli.includes('const _WALLET_FAN_WEIGHT = _hlWeightOf('))
 }
@@ -205,7 +205,7 @@ console.log(nl + '-- no read of /info bypasses the bucket --')
   t('main.js, render.js and game.js post to /info only through hlInfo', direct.length === 0, direct)
   t('and each imports it', ['src/main.js', 'src/render.js', 'src/game.js'].every(f => /import \{[^}]*hlInfo as _hlInfo[^}]*\} from '\.\/hlbudget\.js'/.test(fs.readFileSync(f, 'utf8'))))
   // The request goes in with its type now: a candle window is charged by how many candles it asks for.
-  t('hlInfo claims its weight before it waits, like the transport', /const w = weightOf\(body\?\.type, body\)\r?\n\s*const ms = [^\n]*\n\s*budget\.spend\(w\)\r?\n\s*if \(ms > 0\) await/.test(fs.readFileSync('src/hlbudget.js', 'utf8')))
+  t('hlInfo claims its weight before it waits, like the transport', /const w = weightOf\(body\?\.type, body\)\r?\n\s*const ms = [^\n]*\n\s*budget\.spend\(w, body\?\.type\)\r?\n\s*if \(ms > 0\) await/.test(fs.readFileSync('src/hlbudget.js', 'utf8')))
   t('and so does the transport', /const w = weightOf\(payload\?\.type, payload\)/.test(fs.readFileSync('src/hlbudget.js', 'utf8')))
 }
 
@@ -258,6 +258,26 @@ console.log(nl + '-- candles are charged by the candle --')
   t('the Trade chart opens on a 1,000-candle page', /const _TRADE_PAGE_BARS = 1000/.test(main) && /Date\.now\(\) - _TRADE_PAGE_BARS \* _TRADE_IV_MS\[hlInterval\]/.test(main))
   t('and the overlapping loads share it', /if \(hit && Date\.now\(\) - hit\.at < 20_000\) return hit\.p/.test(main))
   t('older history only when scrolled back to', /onNeedOlder\(async \(firstMs\) =>/.test(main))
+}
+
+console.log(nl + '-- whose spending it was: this page\'s own log, in the 429 report --')
+{
+  // "i just opened the app an received a pause": a 429 cannot say whether our load emptied the
+  // bucket or something else on the IP did. The report now carries what this page spent.
+  let clock = 1_000_000
+  const b = createBudget({ now: () => clock })
+  b.spend(20, 'portfolio'); b.spend(2, 'clearinghouseState'); b.spend(2, 'clearinghouseState')
+  clock += 30_000; b.spend(20, 'portfolio'); b.spend(1, 'exchange')
+  const r60 = b.recent(60_000), r10 = b.recent(10_000)
+  t('last 60 s: every spend, by type, heaviest first', r60.weight === 45 && r60.n === 5 && r60.top[0][0] === 'portfolio' && r60.top[0][1] === 40, r60)
+  t('last 10 s: only the recent ones', r10.weight === 21 && r10.n === 2, r10)
+  clock += 61_000
+  t('a minute on, nothing', b.recent(60_000).weight === 0)
+  const main = fs.readFileSync('src/main.js', 'utf8')
+  t('snapped BEFORE drain() resets the model, on both trip shapes', main.includes("_hlLastTripReason = 'real-429'; _hlSnapTrip(); _hlBudget.drain();") && /'network-shaped'[^\n]*\n\s*_hlSnapTrip\(\)/.test(main.replace(/\r\n/g, '\n')))
+  t('the report: ours60 bucketed in the message, exact figures and types in the stack', main.includes('_hlLastTripReason}` + _hlOursBucket(_hlTripSnap)') && main.includes('ours10=${_hlTripSnap.ours10} ours60=${_hlTripSnap.ours60}'))
+  const hb = fs.readFileSync('src/hlbudget.js', 'utf8')
+  t('every metered spend says what it was', hb.includes("budget.spend(w, endpoint === 'info' ? payload?.type : 'exchange')") && hb.includes('budget.spend(w, body?.type)') && hb.includes('budget.spend(extra, payload?.type)'))
 }
 
 console.log(nl + pass + ' passed, ' + fail + ' failed')

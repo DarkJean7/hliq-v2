@@ -2055,6 +2055,7 @@ function _hlTrip() {
   _rlBannerStart()   // tell the user why updates paused, instead of silently freezing
   if (!wasLimited) _hlReportLimit()   // report only a fresh episode, not each escalation
 }
+const _hlOursBucket = (x) => !x ? '' : ` · ours60=${x.ours60 < 300 ? '<300' : x.ours60 < 700 ? '300-700' : x.ours60 < 1000 ? '700-1000' : '1000+'}`
 // Telemetry: log a rate-limit episode server-side (throttled) so we can measure how often real
 // users get throttled and under what shape (All Accounts + wallet count is the key dimension).
 let _hlReportAt = 0
@@ -2075,10 +2076,13 @@ function _hlReportLimit() {
         // only the first occurrence's value - so 51 later episodes all reported the age of
         // the first one and there was no way to tell an on-entry trip from a slow leak.
         // Bucketed rather than exact, or every episode would be its own record.
+        // ours60, bucketed into the message so each episode keeps its own: whose spending it was.
+        // The exact figures and the request types ride in the stack (first occurrence only).
         message: `client 429 · all=${state.isAllAccounts ? 1 : 0} · wallets=${n} · tab=${_activeTab}` +
                  ` · age=${secSinceLoad < 60 ? '<1m' : secSinceLoad < 300 ? '1-5m' : secSinceLoad < 1800 ? '5-30m' : '>30m'}` +
-                 ` · ${_hlLastTripReason}`,
-        stack: `sinceLoad=${secSinceLoad}s`,
+                 ` · ${_hlLastTripReason}` + _hlOursBucket(_hlTripSnap),
+        stack: `sinceLoad=${secSinceLoad}s` + (_hlTripSnap ? ` ours10=${_hlTripSnap.ours10} ours60=${_hlTripSnap.ours60} reqs60=${_hlTripSnap.n60}` +
+               ` bucket=${_hlTripSnap.level}${_hlTripSnap.shared ? ' shared' : ''} top=${_hlTripSnap.top}` : ''),
         url: location.pathname, ua: navigator.userAgent, screen: `${window.innerWidth}x${window.innerHeight}`, lang,
       }),
     }).catch(() => {})
@@ -2127,14 +2131,27 @@ function _hlOk() {
 // genuine connectivity blip, or a wallet extension breaking the page, shows the same
 // banner. Recording which pattern matched is the only way to tell them apart later.
 let _hlLastTripReason = 'unknown'
+// The model as it stood when the exchange said no — taken BEFORE drain() resets it, or the report
+// would always read "bucket 0". ours10/ours60: what this page itself spent in the last 10 s and
+// 60 s. The limit is 1200 a minute per IP, so ours60 far under it means the rest went to someone
+// else on the IP (another tab, hyperliquid.xyz, a phone on the same Wi-Fi).
+let _hlTripSnap = null
+function _hlSnapTrip() {
+  try {
+    const r10 = _hlBudget.recent(10_000), r60 = _hlBudget.recent(60_000)
+    _hlTripSnap = { level: Math.round(_hlBudget.level()), shared: _hlBudget.shared(), ours10: r10.weight, ours60: r60.weight, n60: r60.n,
+      top: r60.top.slice(0, 5).map(([k, w]) => k + ':' + w).join(',') }
+  } catch { _hlTripSnap = null }
+}
 function _hl429(e) {
   const m = String(e?.message ?? e)
   // The bucket above is a MODEL of HL's limiter; a 429 is the exchange saying the model was
   // optimistic. Believe the exchange and start it again from empty, so the pacing backs right
   // off instead of insisting there was headroom.
-  if (/429|too many/i.test(m)) { _hlLastTripReason = 'real-429'; _hlBudget.drain(); _hlTrip(); return true }
+  if (/429|too many/i.test(m)) { _hlLastTripReason = 'real-429'; _hlSnapTrip(); _hlBudget.drain(); _hlTrip(); return true }
   if (/failed to fetch|load failed|networkerror|err_failed|cors|access-control/i.test(m)) {
     _hlLastTripReason = 'network-shaped'   // could be a 429, could be the network
+    _hlSnapTrip()
     // Drained too. Hyperliquid's 429s carry no CORS headers, so in a browser this IS what a 429
     // looks like — and most trips recorded are this kind. Pausing without draining left the
     // model insisting it had headroom, so the app came back from the pause at full speed and

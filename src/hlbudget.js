@@ -140,6 +140,18 @@ export function createBudget({
   const push = () => { if (store) try { store.save({ level, last }) } catch {} }
   pull()
 
+  // What THIS page spent, by request type, over the last minute. The bucket's level is shared
+  // with other tabs (the store) and the real limit with everything on the IP, so a 429 alone
+  // cannot say whose spending emptied it. "i just opened the app an received a pause": with this
+  // in the report, ours near 1200 is our own load; ours far under it is someone else on the IP.
+  const LOG_MS = 60_000
+  let log = []
+  const note = (w, type) => {
+    const t = now()
+    log.push([t, w, type || '?'])
+    if (log.length > 64 && t - log[0][0] > LOG_MS) log = log.filter(x => t - x[0] <= LOG_MS)
+  }
+
   const refill = () => {
     pull()
     const t = now()
@@ -173,7 +185,15 @@ export function createBudget({
 
     /** Record a spend. Allowed to go below the reserve, and even negative: the caller may
      *  have had to proceed anyway, and the bucket must still describe reality afterwards. */
-    spend(w) { refill(); level -= Number(w) || 0; push(); return level },
+    spend(w, type) { refill(); const n = Number(w) || 0; level -= n; if (n) note(n, type); push(); return level },
+
+    /** This page's own spend over the last `ms`: { weight, n, top: [[type, weight]…] }, heaviest first. */
+    recent(ms = LOG_MS) {
+      const t = now(), by = {}
+      let weight = 0, n = 0
+      for (const [at, w, type] of log) if (t - at <= ms) { weight += w; n++; by[type] = (by[type] || 0) + w }
+      return { weight, n, top: Object.entries(by).sort((a, b) => b[1] - a[1]) }
+    },
 
     /** A 429 means the real bucket is emptier than this model thought. Believe the exchange
      *  over the model, and start again from empty. */
@@ -253,11 +273,11 @@ export function meterTransport(transport, budget = hlBudget, { maxWaitMs = HL_MA
     // the weight up front means the second request sees what the first took and queues behind
     // it, which is the whole point of the model.
     const ms = endpoint === 'info' ? Math.min(budget.waitFor(w), w >= 20 ? maxWaitHeavyMs : maxWaitMs) : 0
-    budget.spend(w)
+    budget.spend(w, endpoint === 'info' ? payload?.type : 'exchange')
     if (ms > 0) await new Promise(r => setTimeout(r, ms))
     const res = await raw(endpoint, payload, signal)
     const extra = endpoint === 'info' ? itemsWeight(payload?.type, res) : 0
-    if (extra) budget.spend(extra)
+    if (extra) budget.spend(extra, payload?.type)
     return res
   }
   return transport
@@ -275,7 +295,7 @@ export function meterTransport(transport, budget = hlBudget, { maxWaitMs = HL_MA
 export async function hlInfo(body, { budget = hlBudget, url = 'https://api.hyperliquid.xyz/info', signal } = {}) {
   const w = weightOf(body?.type, body)
   const ms = Math.min(budget.waitFor(w), w >= 20 ? HL_MAX_WAIT_HEAVY_MS : HL_MAX_WAIT_MS)
-  budget.spend(w)
+  budget.spend(w, body?.type)
   if (ms > 0) await new Promise(r => setTimeout(r, ms))
   return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body ?? {}), signal })
 }
