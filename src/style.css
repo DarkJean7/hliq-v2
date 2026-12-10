@@ -8986,3 +8986,10 @@ html.has-bg-image .oc-card { background: color-mix(in oklch, var(--panel) 88%, #
 .watch-ticker-track { cursor: grab; user-select: none; }
 .watch-ticker-track.dragx-on, .watch-ticker-track.dragx-on * { cursor: grabbing; }
 .watch-ticker-track .wo-lifted { border-radius: 10px; }
+
+/* Watch strips, arrange mode (src/watchorder.js, `arm`): double-click or double-tap a card. */
+@keyframes wo-wiggle { 0%, 100% { rotate: -0.7deg; } 50% { rotate: 0.7deg; } }
+.wo-armed .watch-ticker-item, .wo-armed .mob-watch-cell { outline: 1px dashed var(--accent); outline-offset: -1px; cursor: grab; touch-action: none; }
+.wo-armed .watch-ticker-item:not(.wo-lifted), .wo-armed .mob-watch-cell:not(.wo-lifted) { animation: wo-wiggle .32s ease-in-out infinite; }
+.wo-armed .watch-ticker-item:nth-child(even):not(.wo-lifted), .wo-armed .mob-watch-cell:nth-child(even):not(.wo-lifted) { animation-delay: -.16s; }
+@media (prefers-reduced-motion: reduce) { .wo-armed .watch-ticker-item, .wo-armed .mob-watch-cell { animation: none !important; } }

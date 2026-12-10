@@ -19,6 +19,14 @@
 // strips (desktop ticker, phone rotator) are ONE group since "make that the added ones via not
 // hyperliquid also to have the same priority": a market may sit between two coins, and that
 // mixed order is saved on its own (main.js, hliq_watch_order).
+//
+// Arrange mode (`arm: true`), since "make the dragging more easier, maybe to activate it double
+// click": a double-click (or double-tap) on a card arms the whole strip. The cards wiggle, a
+// press on any of them carries it at once with no hold, and a click no longer opens a market.
+// It stays armed across several moves and ends on Escape, another double-click, or a press
+// anywhere outside the strip. The first click of the double-click still opens that card's
+// market; that is harmless, and delaying every single click to wait for a second one would
+// make the strip feel slow for the thing it is used for most.
 
 /**
  * The saved list in the order the screen now shows. Keys the screen did not know about (added
@@ -65,7 +73,7 @@ function scrollerOf(el, axis) {
  * @param {HTMLElement} container  stays in the DOM; items inside it may be re-rendered freely
  * @param {{ item: string, axis?: 'x'|'y', key: (el) => string, group?: (el) => string,
  *           handle?: string, ignore?: string, holdMs?: number, mouseHold?: boolean,
- *           onOrder: (keys, group) => void }} o
+ *           arm?: boolean, onOrder: (keys, group) => void }} o
  * mouseHold: a mouse picks a card up only by holding still, as a finger does, so that a plain
  * drag is free to scroll the strip (src/dragx.js) — the desktop watch ticker wants both.
  */
@@ -79,6 +87,28 @@ export function enableReorder(container, o) {
 
   let cand = null      // { el, x, y, timer, mouse } — pressed, not yet lifted
   let drag = null      // { el, grab, last, off, scroller, raf, moved }
+  let armed = false
+
+  function setArmed(on) {
+    if (armed === on) return
+    armed = on
+    container.classList.toggle('wo-armed', on)
+    if (on) { window.addEventListener('keydown', onKey, true); window.addEventListener('pointerdown', onOutside, true) }
+    else { window.removeEventListener('keydown', onKey, true); window.removeEventListener('pointerdown', onOutside, true) }
+  }
+  const onKey = (e) => { if (e.key === 'Escape') setArmed(false) }
+  const onOutside = (e) => { if (!container.contains(e.target)) setArmed(false) }
+  if (o.arm) {
+    container.addEventListener('dblclick', (e) => {
+      if (!e.target.closest?.(o.item)) return
+      e.preventDefault()
+      getSelection?.()?.removeAllRanges?.()
+      setArmed(!armed)
+      try { navigator.vibrate?.(12) } catch {}
+    })
+    // Armed, a click is part of arranging, never "open this market".
+    container.addEventListener('click', (e) => { if (armed) { e.stopPropagation(); e.preventDefault() } }, true)
+  }
 
   const peers = (el) => [...container.querySelectorAll(o.item)].filter(n => groupOf(n) === groupOf(el))
   const edge = (el) => { const b = el.getBoundingClientRect(); return axis === 'x' ? b.left : b.top }
@@ -119,11 +149,17 @@ export function enableReorder(container, o) {
     const { el } = drag
     const list = peers(el)
     let i = list.indexOf(el)
+    const slide = (n, before) => {
+      const d = before - edge(n)
+      if (!d || !n.animate) return
+      n.animate([{ transform: axis === 'x' ? `translate3d(${d}px,0,0)` : `translate3d(0,${d}px,0)` }, { transform: 'none' }],
+        { duration: 160, easing: 'cubic-bezier(.2,.8,.2,1)' })
+    }
     for (;;) {
       const next = list[i + 1], prev = list[i - 1]
       const mid = (n) => { const b = n.getBoundingClientRect(); return axis === 'x' ? b.left + b.width / 2 : b.top + b.height / 2 }
-      if (next && drag.last > mid(next)) { next.after(el); list.splice(i, 1); list.splice(i + 1, 0, el); i++; drag.moved = true; continue }
-      if (prev && drag.last < mid(prev)) { prev.before(el); list.splice(i, 1); list.splice(i - 1, 0, el); i--; drag.moved = true; continue }
+      if (next && drag.last > mid(next)) { const b = edge(next); next.after(el); slide(next, b); list.splice(i, 1); list.splice(i + 1, 0, el); i++; drag.moved = true; continue }
+      if (prev && drag.last < mid(prev)) { const b = edge(prev); prev.before(el); slide(prev, b); list.splice(i, 1); list.splice(i - 1, 0, el); i--; drag.moved = true; continue }
       break
     }
     // Untransformed place = where it is drawn minus the shift already applied; the new shift
@@ -136,7 +172,7 @@ export function enableReorder(container, o) {
   function end() {
     if (cand) { clearTimeout(cand.timer); cand = null }
     if (!drag) return false
-    const { el } = drag
+    const { el, moved } = drag
     cancelAnimationFrame(drag.raf)
     el.style.transform = ''
     el.classList.remove('wo-lifted')
@@ -147,8 +183,8 @@ export function enableReorder(container, o) {
     const swallow = (e) => { e.stopPropagation(); e.preventDefault() }
     window.addEventListener('click', swallow, { capture: true, once: true })
     setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), 400)
-    const keys = peers(el).map(o.key)
-    o.onOrder(keys, groupOf(el))
+    // Picked up and put back where it was: nothing to save, and no redraw under the finger.
+    if (moved) o.onOrder(peers(el).map(o.key), groupOf(el))
     return true
   }
 
@@ -156,7 +192,7 @@ export function enableReorder(container, o) {
     const el = target.closest?.(o.item)
     if (!el || !container.contains(el)) return
     if (o.ignore && target.closest(o.ignore) && !(o.handle && target.closest(o.handle))) return
-    if (o.handle && target.closest(o.handle)) { begin(el, p); return true }
+    if ((o.handle && target.closest(o.handle)) || armed) { begin(el, p); return true }
     cand = { el, x: p.clientX, y: p.clientY, mouse, timer: setTimeout(() => {
       if (!cand) return
       // Only lift what is still under the finger. A strip still coasting from the swipe
@@ -170,10 +206,28 @@ export function enableReorder(container, o) {
   }
 
   // ── touch ──
+  // A double-tap is detected here rather than trusted to `dblclick`: phone browsers send that
+  // only when they are not using the second tap to zoom, which varies by browser and page.
+  let tap = null, lastTap = null
   container.addEventListener('touchstart', (e) => {
-    if (e.touches.length !== 1) { end(); return }
-    press(e.target, e.touches[0])
+    if (e.touches.length !== 1) { end(); tap = null; return }
+    const t = e.touches[0]
+    tap = { x: t.clientX, y: t.clientY, at: Date.now(), el: e.target.closest?.(o.item) }
+    press(e.target, t)
   }, { passive: true })
+  if (o.arm) container.addEventListener('touchend', (e) => {
+    const t = e.changedTouches[0], now = Date.now()
+    const clean = tap?.el && !drag?.moved && now - tap.at < 250 && Math.abs(t.clientX - tap.x) < SLOP && Math.abs(t.clientY - tap.y) < SLOP
+    if (!clean) { lastTap = null; return }
+    if (lastTap && now - lastTap.at < 350 && Math.abs(t.clientX - lastTap.x) < 30 && Math.abs(t.clientY - lastTap.y) < 30) {
+      lastTap = null
+      e.preventDefault()        // no zoom, no second click
+      setArmed(!armed)
+      try { navigator.vibrate?.(12) } catch {}
+      return
+    }
+    lastTap = { at: now, x: t.clientX, y: t.clientY }
+  })
   container.addEventListener('touchmove', (e) => {
     const t = e.touches[0]
     if (cand && (Math.abs(t.clientX - cand.x) > SLOP || Math.abs(t.clientY - cand.y) > SLOP)) { clearTimeout(cand.timer); cand = null }

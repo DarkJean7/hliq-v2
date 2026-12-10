@@ -14343,7 +14343,7 @@ function _mobWatchRender() {
   el.style.display = 'flex'
   // Hold a card, then drag it along the strip to move it (src/watchorder.js) — past a coin or
   // an outside market alike.
-  enableReorder(el, { item: '.mob-watch-cell', axis: 'x', key: n => n.dataset.wk, group: () => 'all', onOrder: _watchSaveOrder })
+  enableReorder(el, { item: '.mob-watch-cell', axis: 'x', key: n => n.dataset.wk, group: () => 'all', arm: true, onOrder: _watchSaveOrder })
 
   // Rebuild ONLY when the watched set changes. This runs on every position tick, and
   // replacing innerHTML would both recreate every coin icon and — now that the strip
@@ -35177,7 +35177,7 @@ function updateWatchTicker() {
   // "make the top watch draggable so the user can change the sort. let me scroll them also":
   // hold a card to pick it up (src/watchorder.js, mouseHold), drag or wheel to scroll
   // (src/dragx.js). One group: coins and outside markets trade places freely.
-  enableReorder(track, { item: '.watch-ticker-item', axis: 'x', key: n => n.dataset.wk, group: () => 'all', mouseHold: true, onOrder: _watchSaveOrder })
+  enableReorder(track, { item: '.watch-ticker-item', axis: 'x', key: n => n.dataset.wk, group: () => 'all', mouseHold: true, arm: true, onOrder: _watchSaveOrder })
   enableMouseScroll(track)
   // This runs on every price tick; rebuilding under a carried card would drop it mid-drag.
   if (track.classList.contains('wo-active')) return
