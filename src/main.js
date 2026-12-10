@@ -10631,7 +10631,18 @@ function _allAcctReaggregate() {
   renderAll()
   renderMobileView()
   _syncAllAcctCards()
+  // The desktop History tabs render once, on first visit, and renderAll() leaves them alone — the
+  // single-account paths call _refreshVisitedSection, this one did not. "all accounts, desktop":
+  // a closed trade reached state.fills over the socket and the open History tab never showed it,
+  // not even after switching tabs. Redrawn only when the fills or the ledger actually changed:
+  // this runs on every burst of fills and ten wallets' worth of rows is not free to re-render.
+  let _newest = 0
+  for (const f of state.fills) if (f.time > _newest) _newest = f.time
+  const _fSig = state.fills.length + ':' + _newest, _lSig = state.ledger ? String(state.ledger.length) : 'null'
+  if (_fSig !== _allAcctFillsSig) { _allAcctFillsSig = _fSig; _refreshVisitedSection('trades'); _refreshVisitedSection('calendar') }
+  if (_lSig !== _allAcctLedgerSig) { _allAcctLedgerSig = _lSig; _refreshVisitedSection('transfers'); _refreshVisitedSection('calendar') }
 }
+let _allAcctFillsSig = '', _allAcctLedgerSig = ''
 
 // Merge every wallet's positions + margin into one perpState. Each position is
 // tagged with `_acct` (its wallet label) so the UI can show its origin.

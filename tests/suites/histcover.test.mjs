@@ -66,5 +66,14 @@ t('every fan write merges what the socket appended meanwhile', (m.match(/\.\.\._
 t('a gap forgets the wallet and is reported, clean backstops too', m.includes('if (missed) _histCover.forget(key)') && m.includes("kind: 'histgap'") && m.includes("'backstop clean'"))
 t('after the user\'s own trade it always asks', m.includes('Always asks, socket or not'))
 
+// "all accounts, desktop, still not showing": a closed trade reached state.fills and the desktop
+// History tab, rendered once on first visit, was never redrawn by the combined path.
+{
+  const re = m.slice(m.indexOf('function _allAcctReaggregate()'), m.indexOf("let _allAcctFillsSig = ''"))
+  t('the combined rebuild redraws a visited History tab when the fills change', re.includes("if (_fSig !== _allAcctFillsSig) { _allAcctFillsSig = _fSig; _refreshVisitedSection('trades'); _refreshVisitedSection('calendar') }"))
+  t('and Transfers when the ledger does', re.includes("_refreshVisitedSection('transfers')"))
+  t('a live fill reaches that rebuild', /_comboFillsT = setTimeout\(\(\) => \{[^}]*_allAcctReaggregate\(\)/.test(m))
+}
+
 console.log(`\n${pass} passed, ${fail} failed`)
 process.exit(fail ? 1 : 0)
