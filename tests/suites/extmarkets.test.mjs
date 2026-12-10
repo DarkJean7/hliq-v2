@@ -133,7 +133,9 @@ console.log(nl + '-- and one renderer draws both kinds of row --')
   t('the row is the coin row', CLI.includes('<canvas class="mob-watch-spark" id="${cid}" data-coin="${esc(sym)}"'))
   // The strip names its two halves now (coins, tvs) so each card knows which list a drag
   // reorders (src/watchorder.js); it still carries both.
-  t('the home strip carries them too', CLI.includes('const coins = loadWatchlist(), tvs = loadTvWatch()') && CLI.includes('const list = [...coins, ...tvs]'))
+  // Since "the added ones via not hyperliquid also to have the same priority" both strips take one
+  // mixed order (_watchStripList) instead of coins-then-markets; membership still both lists.
+  t('the home strip carries them too', CLI.includes('const list = _watchStripList()') && CLI.includes("_mobWatchCell(k, tvs.has(k) ? 't' : 'c')"))
   t('so does the desktop ticker', (CLI.match(/\[\.\.\.loadWatchlist\(\), \.\.\.loadTvWatch\(\)\]/g) ?? []).length >= 1)
   // There is nothing to trade here, so a tap opens the chart instead of the trade screen.
   t('a market opens its chart, a coin opens the trade screen',

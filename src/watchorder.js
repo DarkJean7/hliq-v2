@@ -14,9 +14,11 @@
 // mid-gesture. A non-passive touchmove that calls preventDefault can stop it, so that is what
 // holds the page still while a card is being carried.
 //
-// Items only trade places with items of the same `group` — coins with coins, TradingView
-// markets with TradingView markets — because those are two lists, and the strip always shows
-// the coins first. A card cannot be dropped somewhere it would not stay.
+// Items only trade places with items of the same `group`. The Watch tab and the desktop table
+// keep coins and TradingView markets in separate sections, so there they are two groups. The
+// strips (desktop ticker, phone rotator) are ONE group since "make that the added ones via not
+// hyperliquid also to have the same priority": a market may sit between two coins, and that
+// mixed order is saved on its own (main.js, hliq_watch_order).
 
 /**
  * The saved list in the order the screen now shows. Keys the screen did not know about (added
@@ -31,6 +33,18 @@ export function applyOrder(list, keys) {
   for (const k of keys ?? []) if (have.has(k) && !seen.has(k)) { seen.add(k); out.push(k) }
   for (const k of list) if (!seen.has(k)) out.push(k)
   return out
+}
+
+/**
+ * A group reordered on its own (the Watch tab's coin rows), carried into the mixed order: the
+ * group's items keep the slots they held in `mixed`, filled in the group's new order. Items of
+ * the group that `mixed` does not hold yet go on the end.
+ */
+export function reslot(mixed, groupKeys) {
+  const g = new Set(groupKeys ?? [])
+  const queue = [...(groupKeys ?? [])]
+  const out = (mixed ?? []).map(k => (g.has(k) ? queue.shift() : k))
+  return [...out, ...queue].filter(k => k !== undefined)
 }
 
 const HOLD_MS = 300
@@ -50,7 +64,10 @@ function scrollerOf(el, axis) {
 /**
  * @param {HTMLElement} container  stays in the DOM; items inside it may be re-rendered freely
  * @param {{ item: string, axis?: 'x'|'y', key: (el) => string, group?: (el) => string,
- *           handle?: string, ignore?: string, holdMs?: number, onOrder: (keys, group) => void }} o
+ *           handle?: string, ignore?: string, holdMs?: number, mouseHold?: boolean,
+ *           onOrder: (keys, group) => void }} o
+ * mouseHold: a mouse picks a card up only by holding still, as a finger does, so that a plain
+ * drag is free to scroll the strip (src/dragx.js) — the desktop watch ticker wants both.
  */
 export function enableReorder(container, o) {
   if (!container || container._reorder) return
@@ -180,7 +197,9 @@ export function enableReorder(container, o) {
       // A mouse has no page to scroll by dragging, so the whole row is a handle: press
       // anywhere on it and move, and it is carried. A click that does not move still opens.
       if (cand?.mouse && (Math.abs(ev.clientX - cand.x) > SLOP || Math.abs(ev.clientY - cand.y) > SLOP)) {
-        clearTimeout(cand.timer); const c = cand; begin(c.el, { clientX: c.x, clientY: c.y })
+        clearTimeout(cand.timer); const c = cand
+        if (o.mouseHold) cand = null                                   // moved first: a scroll
+        else begin(c.el, { clientX: c.x, clientY: c.y })
       }
       if (!drag) return
       ev.preventDefault()

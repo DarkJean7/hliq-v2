@@ -8981,3 +8981,8 @@ html.has-bg-image .oc-card { background: color-mix(in oklch, var(--panel) 88%, #
 .aa-paused { font-size: 10px; color: var(--orange); font-weight: 600; }
 .aa-bot-btns { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .aa-bot-btns button[disabled] { opacity: .4; cursor: not-allowed; }
+
+/* The desktop watch ticker: hold a card to move it, drag or wheel to scroll (watchorder.js + dragx.js). */
+.watch-ticker-track { cursor: grab; user-select: none; }
+.watch-ticker-track.dragx-on, .watch-ticker-track.dragx-on * { cursor: grabbing; }
+.watch-ticker-track .wo-lifted { border-radius: 10px; }

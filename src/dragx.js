@@ -32,6 +32,8 @@ export function enableMouseScroll(el) {
   })
   el.addEventListener('pointermove', e => {
     if (!down || e.pointerId !== down.id) return
+    // A card is being carried (src/watchorder.js, mouseHold): the drag is a reorder, not a scroll.
+    if (el.classList.contains('wo-active')) { down = null; el.classList.remove('dragx-on'); return }
     const dx = e.clientX - down.x
     if (!dragged && Math.abs(dx) < DRAG_PX) return
     if (!dragged) { dragged = true; try { el.setPointerCapture(down.id) } catch {} ; el.classList.add('dragx-on') }

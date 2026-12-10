@@ -295,7 +295,7 @@ import { catHeadHtml, groupHeadHtml, groupKeyOf, foldShows, CAT_THEME } from './
 import { yRange, pickLegs, alignSeries, spreadLabels, shortName, fmtTick, lineColor, bothSides, sideVisible } from './ocmulti.js'
 import { enableMouseScroll } from './dragx.js'
 import { fitSticky } from './stickycol.js'
-import { enableReorder, applyOrder } from './watchorder.js'
+import { enableReorder, applyOrder, reslot } from './watchorder.js'
 import { KNOWN, KNOWN_PERIODS } from './lbknown.js'
 import { PERIOD_SPAN, PERIOD_WINDOW, sliceSince, stitchHistories, timeTicks, fmtPointTime, fmtRange } from './portchart.js'
 import { initFillNotify, notifyFills, seedFills, enabled as _fillToastsOn, setEnabled as _setFillToasts, previewFill as _previewFillToast } from './fillnotify.js'
@@ -14336,12 +14336,14 @@ function _mobWatchRender() {
   // Coins first, then the external markets. They were missing from this strip entirely —
   // "dxy is not appearing above under the deposit/withdraw/send" — because it was built from
   // the coin watchlist alone while they lived in a separate list.
-  const coins = loadWatchlist(), tvs = loadTvWatch()
-  const list = [...coins, ...tvs]
+  // Now in ONE order with the coins (_watchStripList), not always after them.
+  const tvs = new Set(loadTvWatch())
+  const list = _watchStripList()
   if (!list.length) { el.style.display = 'none'; return }
   el.style.display = 'flex'
-  // Hold a card, then drag it along the strip to move it (src/watchorder.js).
-  enableReorder(el, { item: '.mob-watch-cell', axis: 'x', key: n => n.dataset.wk, group: n => n.dataset.wg, onOrder: _watchSaveOrder })
+  // Hold a card, then drag it along the strip to move it (src/watchorder.js) — past a coin or
+  // an outside market alike.
+  enableReorder(el, { item: '.mob-watch-cell', axis: 'x', key: n => n.dataset.wk, group: () => 'all', onOrder: _watchSaveOrder })
 
   // Rebuild ONLY when the watched set changes. This runs on every position tick, and
   // replacing innerHTML would both recreate every coin icon and — now that the strip
@@ -14361,7 +14363,7 @@ function _mobWatchRender() {
   const key = list.join('|') + (_iconsReady ? '|i1' : '|i0') + (_spotNamesReady ? '|s1' : '|s0')
   if (key !== _mobWatchLastKey) {
     _mobWatchLastKey = key
-    el.innerHTML = coins.map(c => _mobWatchCell(c, 'c')).join('') + tvs.map(s => _mobWatchCell(s, 't')).join('')
+    el.innerHTML = list.map(k => _mobWatchCell(k, tvs.has(k) ? 't' : 'c')).join('')
   } else {
     for (const coin of list) {
       const { chg, cls, pxStr } = _mobWatchVals(coin)
@@ -35167,11 +35169,18 @@ async function _ensureTickerCandles() {
 function updateWatchTicker() {
   // The desktop half of the same strip, and the same omission: external markets were watched
   // but appeared in neither. One watchlist, both shells.
-  const list   = [...loadWatchlist(), ...loadTvWatch()]
+  const list   = _watchStripList()
   const mids   = state.allMids ?? {}
   const ticker = document.getElementById('watchTicker')
   const track  = document.getElementById('watchTickerTrack')
   if (!ticker || !track) return
+  // "make the top watch draggable so the user can change the sort. let me scroll them also":
+  // hold a card to pick it up (src/watchorder.js, mouseHold), drag or wheel to scroll
+  // (src/dragx.js). One group: coins and outside markets trade places freely.
+  enableReorder(track, { item: '.watch-ticker-item', axis: 'x', key: n => n.dataset.wk, group: () => 'all', mouseHold: true, onOrder: _watchSaveOrder })
+  enableMouseScroll(track)
+  // This runs on every price tick; rebuilding under a carried card would drop it mid-drag.
+  if (track.classList.contains('wo-active')) return
 
   if (!list.length) { ticker.style.display = 'none'; return }
   ticker.style.display = 'flex'
@@ -35182,7 +35191,7 @@ function updateWatchTicker() {
     // reformatting them here as dollars.
     if (isExtMarket(coin)) {
       const { chg, cls, pxStr } = _mobWatchVals(coin)
-      return `<span class="watch-ticker-item" onclick="window.__tvOpenChart('${esc(coin)}')">
+      return `<span class="watch-ticker-item" data-wk="${esc(coin)}" onclick="window.__tvOpenChart('${esc(coin)}')">
         <span class="watch-ticker-ic">${_coinIconHtml(coin)}</span>
         <span class="watch-ticker-coin">${esc(watchCoinLabel(coin))}</span>
         <span class="watch-ticker-price">${pxStr}</span>
@@ -35202,7 +35211,7 @@ function updateWatchTicker() {
       const sign = pct >= 0 ? '+' : ''
       chgHtml = `<span class="watch-ticker-chg ${cls}">${arr} ${sign}${pct.toFixed(2)}%</span>`
     }
-    return `<span class="watch-ticker-item" onclick="window.__watchOpenTrade('${esc(coin)}')">
+    return `<span class="watch-ticker-item" data-wk="${esc(coin)}" onclick="window.__watchOpenTrade('${esc(coin)}')">
       <span class="watch-ticker-ic">${_coinIconHtml(coin)}</span>
       <span class="watch-ticker-coin">${esc(watchCoinLabel(coin))}</span>
       <span class="watch-ticker-price">${priceStr}</span>${chgHtml}
@@ -35314,10 +35323,34 @@ function _outlookDeskTick() {
 // nothing is rebuilt here beyond what the next render would do anyway.
 function _woGrip() { return `<span class="wo-grip" title="Drag to reorder" aria-hidden="true"><svg viewBox="0 0 10 16" width="8" height="14" fill="currentColor"><circle cx="2.5" cy="3" r="1.4"/><circle cx="7.5" cy="3" r="1.4"/><circle cx="2.5" cy="8" r="1.4"/><circle cx="7.5" cy="8" r="1.4"/><circle cx="2.5" cy="13" r="1.4"/><circle cx="7.5" cy="13" r="1.4"/></svg></span>` }
 function _watchSaveOrder(keys, g) {
-  if (g === 't') saveTvWatch(applyOrder(loadTvWatch(), keys))
-  else saveWatchlist(applyOrder(loadWatchlist(), keys))
+  if (g === 'all') {
+    // A strip, where coins and outside markets share one order. Each list follows too, so the
+    // Watch tab's two sections show the same relative order.
+    _watchSaveMixed(keys)
+    saveWatchlist(applyOrder(loadWatchlist(), keys))
+    saveTvWatch(applyOrder(loadTvWatch(), keys))
+  } else {
+    if (g === 't') saveTvWatch(applyOrder(loadTvWatch(), keys))
+    else saveWatchlist(applyOrder(loadWatchlist(), keys))
+    // One section reordered: its items take the strip slots they already held, in the new order.
+    _watchSaveMixed(reslot(_watchStripList(), keys))
+  }
   try { updateWatchTicker() } catch {}
   _mobWatchRender()
+}
+
+// The strips' order: coins and outside (TradingView) markets in ONE list. "make that the added
+// ones via not hyperliquid also to have the same priority" — they were always drawn after every
+// coin, because they live in a second list. The membership still comes from the two lists; this
+// only orders them, so a market added or removed anywhere is right here too (new ones at the end).
+// A function-scoped literal rather than a module const: the strips can be drawn during boot,
+// before a const this far down the file exists (the _hip3WsDexes crash).
+var WATCH_ORDER_KEY = 'hliq_watch_order'
+function _watchSaveMixed(keys) { try { localStorage.setItem(WATCH_ORDER_KEY, JSON.stringify(keys)) } catch {} }
+function _watchStripList() {
+  let saved = []
+  try { saved = JSON.parse(localStorage.getItem(WATCH_ORDER_KEY)) || [] } catch {}
+  return applyOrder([...loadWatchlist(), ...loadTvWatch()], saved)
 }
 
 window.__watchRemove = function(coin) {
