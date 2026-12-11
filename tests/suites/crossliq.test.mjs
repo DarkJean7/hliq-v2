@@ -55,5 +55,34 @@ t('the account mode is asked of HL, once per account', cli.includes("_hlInfo({ t
 t('in All Accounts it reads the TRADE account\'s own row, not the summed totals',
   /_crossLiqEstimate[\s\S]{0,600}__getTradeAcct[\s\S]{0,300}_allAcctLastResults/.test(cli))
 
+// ── the false liq price: "it shows a false liq price" ────────────────────────
+// A 10x CROSS long on NVDA-PERP, 2 @ $124.33, previewed its liquidation at $124.33 — the entry
+// price. crossLiqPx clamps a long's liq to the mark rather than print one above it (above the
+// mark would mean already liquidated), so a collateral of ZERO comes out as the mark itself.
+// crossEquity only returned null for a non-finite figure, so a snapshot that had arrived but
+// not filled in — accountValue "0" — was read as a real collateral of nothing. The file's own
+// note already said this must not happen: "a zero here would put a liq price at the current
+// price". With the account's actual $204.89 behind it the answer is $23.09 — cross is backed by
+// the whole account, so the liq sits far below entry, not the ~10% away an ISOLATED 10x would.
+t('a zero perp account value is unknown, not zero collateral',
+  crossEquity({ unified: false, perpAccountValue: '0' }) === null)
+t('and so is a negative one', crossEquity({ unified: false, perpAccountValue: '-5' }) === null)
+t('a real one still comes through', crossEquity({ unified: false, perpAccountValue: '204.89' }) === 204.89)
+t('unified: spot USDC entirely locked in isolated margin is unknown, not zero', crossEquity({
+  unified: true, spotBalances: [{ coin: 'USDC', total: '100' }],
+  dexStates: [{ assetPositions: [{ position: { leverage: { type: 'isolated' }, marginUsed: '100' } }] }],
+}) === null)
+{
+  const order = { curSzi: 0, newSzi: 2, mark: 124.33, price: 124.33, fee: 0.11, crossMaint: 0, mmr: 0.05 }
+  const zero = crossLiqPx({ ...order, equity: 0 })
+  const real = crossLiqPx({ ...order, equity: 204.89 })
+  t('zero collateral is exactly what printed the entry price as the liq price',
+    Math.abs(zero.px - 124.33) < 0.01, zero)
+  t('the real figure puts it far below, as cross should', Math.abs(real.px - 23.09) < 0.05, real)
+  t('and unknown draws no line at all', crossLiqPx({ ...order, equity: null }) === null)
+  t('the two compose: a zero account can no longer reach a liq price at all',
+    crossLiqPx({ ...order, equity: crossEquity({ unified: false, perpAccountValue: '0' }) }) === null)
+}
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed')
 process.exit(fail ? 1 : 0)

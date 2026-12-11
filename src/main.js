@@ -4869,23 +4869,57 @@ function _tradeOpenOrders() {
   return all.filter(o => String(o._acctAddr ?? '').toLowerCase() === acct)
 }
 
-function _availEffective() {
+/**
+ * Free margin straight from the account snapshot: what it is worth, less the margin already
+ * committed. Right within a few dollars and there the moment the account loads, so it stands in
+ * until HL's exact per-coin figure arrives. Null when the snapshot itself has not arrived.
+ */
+function _snapshotAvail() {
+  const ps = state.perpState
+  const ms = ps?.marginSummary ?? {}, cms = ps?.crossMarginSummary ?? {}
+  const av = parseFloat(ms.accountValue ?? NaN)
+  if (!Number.isFinite(av)) return null
+  const used = parseFloat(cms.totalMarginUsed ?? ms.totalMarginUsed ?? 0) || 0
+  return Math.max(0, av - used)
+}
+
+/**
+ * What this account can put into THIS coin, or null when nothing yet says.
+ *
+ * "Sometimes when enter to trade it displays 0 available balance, to fix it i just go back and
+ * enter again until it fixes." _availCache is filled per COIN by _fetchAvail, and starts as
+ * { long: 0, short: 0, coin: null }. The combined view checked that the cache was for the coin
+ * on screen; the single-account path read it regardless, so opening the sheet before the first
+ * fetch answered showed that starting 0 — and opening it on a DIFFERENT coin showed the last
+ * coin's number, which is worse than a zero because it looks right.
+ *
+ * Now the cache is only read when it is for this coin, and the snapshot covers the gap, so the
+ * figure is right immediately and exact a moment later instead of being 0 until a retry.
+ */
+function _availKnown() {
   const coin = state.selectedCoin
-  // Combined view: HL's exact availableToTrade for the selected account lands via _fetchAvail;
-  // until it does, fall back to that account's snapshot free margin.
-  if (state.isAllAccounts && _availCache.coin !== coin) return _selectedAcctAvail()
-  if (coin && (state.isAllAccounts || _canAct())) {
+  if (coin && _availCache.coin === coin && (state.isAllAccounts || _canAct())) {
     // HL reports the reducing side as larger all by itself (closing frees that margin),
     // so just pick the side. No position lookup: duplicating that reasoning here is what
     // inverted the numbers.
     return state.tradeSide === 'short' ? _availCache.short : _availCache.long
   }
-  return _availCache.long
+  if (state.isAllAccounts) { const v = _selectedAcctAvail(); return Number.isFinite(v) ? v : null }
+  return _snapshotAvail()
+}
+
+/** The same figure where arithmetic needs a number — sizing, the percent buttons, the slider. */
+function _availEffective() {
+  return _availKnown() ?? 0
 }
 
 function _updateAvailEl() {
   const el = document.getElementById('mobTradeAvailAmt')
-  if (el) el.textContent = `$${fmtUSD(_availEffective(), 2)}`
+  if (!el) return
+  // A dash while it is unknown. Printing "$0.00" on a funded account is the report this came
+  // from, and it reads as "you have nothing" rather than "ask again in a moment".
+  const v = _availKnown()
+  el.textContent = v == null ? '—' : `$${fmtUSD(v, 2)}`
 }
 
 async function _fetchAvail() {
@@ -4928,6 +4962,13 @@ async function _fetchAvail() {
     _availCache = { long, short, coin }
     _updateAvailEl()
     _updateAvailDisplay()
+    // And redraw the order preview, because the figures arriving is exactly when it is wrong.
+    // It is computed once when the sheet opens and then only on input, so a sheet opened before
+    // the account answered kept whatever it worked out from nothing — a liq price clamped to the
+    // entry — until the user typed something: "to fix it i just go back and enter again until it
+    // fixes". Guarded on the element so this only costs anything while a panel is actually open.
+    try { if (document.getElementById('mobPpLiq')) _mobUpdateOrderSummary() } catch {}
+    try { if (document.getElementById('pp-new-liq')) updateOrderSummary() } catch {}
   } catch {} finally { _availFetching = false }
 }
 
@@ -4970,9 +5011,10 @@ function _updateAvailDisplay() {
     return
   }
   const { avail, maxNotional } = _tradeAvail()
+  const known = _availKnown()
 
-  if (el)   el.textContent   = '$' + fmtUSD(avail) + ' USDC'
-  if (hint) hint.textContent = maxNotional > 0 ? `Max: $${fmtUSD(maxNotional)} at ${state.leverage}x` : 'Max: —'
+  if (el)   el.textContent   = known == null ? '—' : '$' + fmtUSD(avail) + ' USDC'
+  if (hint) hint.textContent = known != null && maxNotional > 0 ? `Max: $${fmtUSD(maxNotional)} at ${state.leverage}x` : 'Max: —'
 }
 
 function _fmtCompactNum(n) {

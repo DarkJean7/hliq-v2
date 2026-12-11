@@ -30,6 +30,14 @@
  * carries unrealized PnL — less margin locked in isolated positions. Standard: the perp
  * account value. Null when the figure needed is not there: unknown is not zero, and a zero
  * here would put a liq price at the current price.
+ *
+ * ZERO counts as not there, which is what this missed. Only a non-finite figure returned null,
+ * so a snapshot that had arrived but not filled in yet — accountValue "0" — came back as a real
+ * collateral of nothing, and the warning above came true: a 10× cross long on NVDA at $124.33
+ * previewed its liquidation at $124.33, the entry price, because crossLiqPx clamps a long's liq
+ * to the mark rather than print one above it. With the account's real $204.89 behind it the
+ * answer is $23.09. An account that genuinely holds nothing cannot open the position anyway, so
+ * there is no case where returning 0 from here is more useful than saying so.
  */
 export function crossEquity({ unified, spotBalances, dexStates, perpAccountValue }) {
   if (unified) {
@@ -41,10 +49,11 @@ export function crossEquity({ unified, spotBalances, dexStates, perpAccountValue
       const p = ap?.position ?? ap
       if (p?.leverage?.type === 'isolated') iso += Math.abs(parseFloat(p.marginUsed ?? 0)) || 0
     }
-    return total - iso
+    const left = total - iso
+    return left > 0 ? left : null
   }
   const av = parseFloat(perpAccountValue ?? NaN)
-  return Number.isFinite(av) ? av : null
+  return av > 0 ? av : null
 }
 
 /** Cross maintenance margin summed over every dex — the same total HL measures health with. */
