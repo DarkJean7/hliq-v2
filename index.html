@@ -2113,6 +2113,13 @@
         <button class="close-preset-btn" onclick="window.__setClosePct(75)">75%</button>
         <button class="close-preset-btn active" onclick="window.__setClosePct(100)">100%</button>
       </div>
+      <!-- An exact amount, in tokens or dollars: "let the user prompt the amount of tokens or $
+           value to sell". Kept in step with the slider both ways. -->
+      <div class="close-amt-row">
+        <input class="close-amt-input notranslate" id="closeAmtInput" type="text" inputmode="decimal" autocomplete="off"
+          placeholder="Amount" oninput="window.__onCloseAmt(this.value)"/>
+        <button type="button" class="close-amt-unit notranslate" id="closeAmtUnit" onclick="window.__toggleCloseUnit()" title="Switch between tokens and USD">—</button>
+      </div>
       <div class="close-size-display">
         Closing <b id="closeSzDisplay">—</b> · Est. value <b id="closeValDisplay">—</b>
       </div>

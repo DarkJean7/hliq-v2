@@ -2429,6 +2429,13 @@ html.has-bg-image .mkt-panel-search { background: transparent; }
 .close-slider-track-labels { display: flex; justify-content: space-between; margin-top: 4px; }
 .close-slider-track-labels span { font-size: 10px; color: var(--muted); font-family: 'JetBrains Mono', monospace; }
 .close-presets { display: flex; gap: 6px; margin-top: 12px; }
+/* Close modal: an exact amount, tokens or USD (index.html #closeAmtInput). */
+.close-amt-row { display: flex; gap: 6px; margin-top: 8px; }
+.close-amt-input { flex: 1; min-width: 0; padding: 9px 11px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel-3); color: var(--fg); font: inherit; font-size: 13px; font-variant-numeric: tabular-nums; }
+.close-amt-input:focus { outline: none; border-color: var(--accent); }
+.close-amt-input.over { border-color: var(--red); }
+.close-amt-unit { flex: 0 0 auto; min-width: 64px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel-3); color: var(--fg-2); font-size: 12px; font-weight: 700; cursor: pointer; }
+.close-amt-unit:hover { border-color: var(--accent); color: var(--fg); }
 .close-preset-btn {
   flex: 1; padding: 5px 0; border-radius: 6px;
   background: var(--bg3); border: 1px solid var(--border2);

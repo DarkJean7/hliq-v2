@@ -6597,13 +6597,73 @@ function _closePnlEstimate(pos, pct) {
   return { gross, fee, net: gross - fee, roePct: Number.isFinite(roe) ? roe * 100 : null }
 }
 
+// A typed amount, in the coin's units, or null when the slider decides. The slider moves in
+// whole percent, so a typed 250 PURR or $10 is kept exactly here rather than rounded to the
+// nearest percent of the position and sent as something else.
+var _closeTyped = null
+var _closeUnit  = 'coin'      // what the amount box is in: 'coin' or 'usd'
+
+function _closeSize(pos) {
+  const full = Math.abs(pos.szi)
+  if (_closeTyped != null) return Math.min(full, _closeTyped)
+  return full * parseInt(document.getElementById('closeSlider').value) / 100
+}
+
+function _closeClearOver() { document.getElementById('closeAmtInput')?.classList.remove('over') }
+
+function _closeFillAmt(sz) {
+  const inp = document.getElementById('closeAmtInput')
+  const u   = document.getElementById('closeAmtUnit')
+  const pos = state.closingPos
+  if (u && pos) u.textContent = _closeUnit === 'usd' ? 'USD' : coinLabel(pos.coin)
+  if (!inp || !pos || document.activeElement === inp) return   // never rewrite what is being typed
+  inp.value = !(sz > 0) ? '' : _closeUnit === 'usd' ? (sz * pos.mktPx).toFixed(2) : String(parseFloat(sz.toFixed(6)))
+}
+
+window.__onCloseAmt = function (v) {
+  const pos = state.closingPos
+  if (!pos) return
+  const n    = parseFloat(String(v).replace(',', '.'))
+  const full = Math.abs(pos.szi)
+  const inp  = document.getElementById('closeAmtInput')
+  if (!(n > 0)) {
+    _closeTyped = String(v).trim() === '' ? null : 0
+  } else {
+    let sz = _closeUnit === 'usd' ? (pos.mktPx > 0 ? n / pos.mktPx : 0) : n
+    // Asking for the whole position (or more) closes the whole position, not a hair under it:
+    // a dollar figure divided by a moving mark never lands on the size exactly, and the
+    // difference would be left behind as dust.
+    if (sz >= full * 0.9999) sz = full
+    _closeTyped = sz
+    document.getElementById('closeSlider').value = Math.max(1, Math.min(100, Math.round(sz / full * 100)))
+  }
+  inp?.classList.toggle('over', n > 0 && (_closeUnit === 'usd' ? n / pos.mktPx : n) > full * 1.0001)
+  _updateCloseDisplay()
+}
+window.__toggleCloseUnit = function () {
+  const pos = state.closingPos
+  if (!pos) return
+  _closeUnit = _closeUnit === 'usd' ? 'coin' : 'usd'
+  document.getElementById('closeAmtInput')?.blur()
+  _closeFillAmt(_closeSize(pos))
+}
+
 function _updateCloseDisplay() {
   const pos = state.closingPos
   if (!pos) return
   const color   = _closeColor()
-  const pct     = parseInt(document.getElementById('closeSlider').value)
-  const closeSz = Math.abs(pos.szi) * pct / 100
-  document.getElementById('closePctDisplay').textContent  = pct + '%'
+  const full    = Math.abs(pos.szi)
+  const closeSz = _closeSize(pos)
+  const pctF    = full > 0 ? closeSz / full * 100 : 0
+  const pct     = _closeTyped == null ? parseInt(document.getElementById('closeSlider').value) : pctF
+  const pctTxt  = _closeTyped == null || Math.abs(pct - Math.round(pct)) < 0.05 ? String(Math.round(pct)) : pct.toFixed(1)
+  _closeFillAmt(closeSz)
+  const btn = document.getElementById('closeModalConfirm')
+  // Nothing to close (an empty or zero amount) cannot be sent. Only ever re-enable what this
+  // line disabled, never a button the submit path has disabled while it is busy.
+  if (btn && !(closeSz > 0)) { btn.disabled = true; btn.dataset.zero = '1' }
+  else if (btn?.dataset.zero) { btn.disabled = false; delete btn.dataset.zero }
+  document.getElementById('closePctDisplay').textContent  = pctTxt + '%'
   document.getElementById('closePctDisplay').style.color  = color
   document.getElementById('closeSzDisplay').textContent   = fmtSize(closeSz) + ' ' + coinLabel(pos.coin)
   document.getElementById('closeValDisplay').textContent  = '$' + fmtUSD(closeSz * pos.mktPx)
@@ -6644,8 +6704,11 @@ function _updateCloseDisplay() {
   slider.style.background = `linear-gradient(to right, ${color} 0%, ${color} ${pct}%, var(--border2) ${pct}%)`
 }
 
-window.__onCloseSlider = function () { _updateCloseDisplay() }
+window.__onCloseSlider = function () { _closeTyped = null; _closeClearOver(); _updateCloseDisplay() }
 window.__setClosePct   = function (pct) {
+  _closeTyped = null
+  _closeClearOver()
+  document.getElementById('closeAmtInput')?.blur()
   document.getElementById('closeSlider').value = pct
   _updateCloseDisplay()
 }
@@ -6811,6 +6874,10 @@ window.__openCloseModal = function (coin, side, szi, mktPx, acct = null) {
   document.getElementById('closeModalDesc').textContent  = `Mark: $${fmtPrice(parseFloat(mktPx))}`
   const slider = document.getElementById('closeSlider')
   slider.value = 100
+  _closeTyped = null
+  _closeUnit  = 'coin'
+  _closeClearOver()
+  const _cb = document.getElementById('closeModalConfirm'); if (_cb) delete _cb.dataset.zero
   slider.style.setProperty('--slider-color', _closeColor())
   slider.style.background = _closeColor()
   document.getElementById('closeModalStatus').className  = 'trade-status'
@@ -6851,8 +6918,9 @@ window.__confirmClosePosition = async function () {
   }
 
   const { coin, side, szi, mktPx } = state.closingPos
-  const pct     = parseInt(document.getElementById('closeSlider').value)
-  const closeSz = Math.abs(szi) * pct / 100
+  // The amount on screen: a typed one exactly, otherwise the slider's share.
+  const closeSz = _closeSize(state.closingPos)
+  if (!(closeSz > 0)) return
   const statusEl = document.getElementById('closeModalStatus')
 
   showTradeStatus(statusEl, 'pending', 'Checking agent key...')
