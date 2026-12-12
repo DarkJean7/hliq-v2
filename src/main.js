@@ -11023,7 +11023,9 @@ function _headlineNetPnl(accountValue) {
 // Minimal transient notice. The app had no general toast — trade results go to an
 // inline status element — but paper events (fills, liquidations) happen off the
 // back of the poll loop with no element to attach to, so they need one.
-function _paperToast(msg, kind = 'success') {
+// `action` ({ label, fn }) adds a button and keeps the toast up longer, for a result the user
+// cannot see from where they are (a paper order placed from a real account).
+function _paperToast(msg, kind = 'success', action = null) {
   let host = document.getElementById('paperToastHost')
   if (!host) {
     host = document.createElement('div')
@@ -11039,9 +11041,18 @@ function _paperToast(msg, kind = 'success') {
     color:${bad ? '#ff8fa3' : 'var(--accent)'};
     backdrop-filter:blur(10px);opacity:0;transition:opacity .18s ease`
   el.textContent = msg
+  if (action?.label && typeof action.fn === 'function') {
+    const b = document.createElement('button')
+    b.textContent = action.label
+    b.className = 'ptoast-act'
+    b.style.cssText = 'display:block;margin:7px auto 0;padding:6px 13px;border-radius:8px;border:1px solid currentColor;background:transparent;color:inherit;font:inherit;font-weight:800;cursor:pointer;pointer-events:auto'
+    b.onclick = () => { el.remove(); action.fn() }
+    el.appendChild(b)
+    el.style.pointerEvents = 'auto'
+  }
   host.appendChild(el)
   requestAnimationFrame(() => { el.style.opacity = '1' })
-  setTimeout(() => { el.style.opacity = '0'; setTimeout(() => el.remove(), 250) }, 3200)
+  setTimeout(() => { el.style.opacity = '0'; setTimeout(() => el.remove(), 250) }, action ? 7000 : 3200)
 }
 
 /**
@@ -26421,7 +26432,12 @@ initTradeBrief({
         const tail = protSkipped
           ? ' — ' + _T('set the stop once it fills', 'pon el stop cuando se ejecute')
           : (prot.length ? ' · ' + prot.join(' · ') : '')
-        _paperToast(`✓ ${head}${tail}`)
+        // From a real account (or All Accounts) the paper position lands on an account that is
+        // not on screen, so "placed" alone reads as "nothing happened". Say where, and offer it.
+        const away = paper && !isPaper()
+        const acctName = away ? (paperAcctName(paperSlot()) || _T('Paper', 'Papel')) : ''
+        _paperToast(`✓ ${head}${tail}` + (away ? ' · ' + _T(`in "${acctName}"`, `en "${acctName}"`) : ''), 'success',
+          away ? { label: _T('View paper account', 'Ver cuenta de papel'), fn: () => window.__goPaper(paperSlot()) } : null)
       }
       if (paper) paperTick()
       else window.__refreshAfterAction?.(1500, window.__getTradeAcct?.() ?? null)

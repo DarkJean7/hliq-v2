@@ -234,6 +234,15 @@ for (const [label, opts, mob] of [
   t('the order is resting on the paper book, at the plan\'s size', rest.orders.length === 1 && Math.abs(rest.orders[0].sz - want.sz) < 1e-6, { rest, want })
   t('and it is the entry, not a protective order the tick would sweep', rest.orders[0] && !rest.orders[0].red, rest.orders)
 
+  // Placed from a real account, the paper order lands somewhere not on screen. Reported as "it
+  // did it but does not appear": the toast now names the paper account and offers to open it.
+  const act = p.locator('#paperToastHost .ptoast-act')
+  t('the toast offers to open the paper account', await act.count() === 1 && /View paper account/.test(await act.first().textContent()))
+  t('and names which one', await p.evaluate(() => /in "/.test(document.getElementById('paperToastHost').textContent)))
+  await act.first().click()
+  const inPaper = await p.evaluate(async () => { for (let i = 0; i < 40; i++) { if ((await import('/src/paper.js')).isPaper()) return true; await new Promise(r => setTimeout(r, 100)) } return false })
+  t('and pressing it switches to the paper account', inPaper)
+
   t('no page errors', errs.length === 0, errs)
   if (arg('shot') && mob) await p.screenshot({ path: arg('shot') })
   await ctx.close()
