@@ -145,3 +145,12 @@ button.ag-leg:hover { border-color: var(--border); }
 .ag-full .ag-chart { height: 100%; box-sizing: border-box; }
 .ag-full .ag-legend { max-height: 30vh; overflow-y: auto; }
 .ag-full .ag-expand { top: 0; right: 0; }
+
+/* Retired bots: behind a button under the standings (src/agentretire.js). */
+.ag-retired-btn { display: block; margin: 14px auto 4px; padding: 9px 16px; border-radius: 10px; border: 1px solid var(--border2, #2a2e39); background: transparent; color: var(--fg-3, #8b90a0); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.ag-retired-btn:hover { color: var(--fg, #e8eaf0); }
+.ag-retired-list .ag-card { opacity: .78; }
+.ag-name em.ag-retired-tag { color: var(--fg-3, #8b90a0); }
+.ag-name em.ag-review-tag { color: var(--yellow, #f7b731); }
+.ag-retired-why, .ag-review-why { margin: 2px 14px 8px; font-size: 12.5px; line-height: 1.45; color: var(--fg-3, #8b90a0); }
+.ag-review-why { color: var(--yellow, #f7b731); }

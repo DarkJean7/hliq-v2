@@ -81,6 +81,11 @@ const SUMMARY = {
     }
   }),
 }
+// A retired bot (src/agentretire.js): out of the standings and the chart, behind a button.
+SUMMARY.agents.push({ id: 'bear', name: 'Bear', color: '#4f46e5', blurb: ['b', 'b'], lev: 2, max: 3, every: H, baseline: false,
+  retired: { t: NOW - 3 * H, why: ['Retired: −15%, lost all 4 closed trades. Bear 2.0 replaces it.', 'Retirado: −15%.'] }, review: null,
+  equity: 850, start: 1000, ret: -15, maxDD: 33, trades: 4, wins: 0, positions: [], realized: -150, cash: 850, stops: [],
+  last: NOW - 3 * H, next: NOW, curve: [[NOW - 48 * H, 1000], [NOW - 3 * H, 850]], journal: [] })
 const MIDS = { BTC: '90000', ETH: '3000', SOL: '150', HYPE: '40' }
 const UNIVERSE = Object.keys(MIDS).map(name => ({ name, szDecimals: 2, maxLeverage: 20 }))
 const CTX = UNIVERSE.map(u => { const px = MIDS[u.name]; return { funding: '0', openInterest: '0', prevDayPx: px, dayNtlVlm: '0', premium: '0', oraclePx: px, markPx: px, midPx: px, impactPxs: [px, px] } })
@@ -142,6 +147,12 @@ for (const [label, opts] of [['phone', { ...devices['iPhone 14 Pro'] }], ['deskt
   t(`${label}: HODL BTC is marked as the benchmark`, await p.evaluate(() => /benchmark/.test(document.querySelector('.ag-card[data-ag="hodl"] .ag-name')?.textContent ?? '')), true)
   t(`${label}: every other agent says how far it is from HODL`, await p.evaluate(() => document.querySelector('.ag-card[data-ag="momentum"] .ag-stats')?.textContent.includes('+4.20%')), true)
   t(`${label}: a dot keeps the agent's colour, whatever its rank`, await p.evaluate((c) => getComputedStyle(document.querySelector('.ag-card[data-ag="momentum"] .ag-name i')).backgroundColor, AGENTS.find(a => a.id === 'momentum').color), 'rgb(167, 139, 250)')
+  t(`${label}: a retired bot is not in the standings`, await p.evaluate(() => !!document.querySelector('.ag-cards:not(.ag-retired-list) .ag-card[data-ag="bear"]')), false)
+  t(`${label}: a button offers the retired bots`, await p.evaluate(() => document.querySelector('[data-ag-retired]')?.textContent.trim()), 'Show retired bots (1)')
+  await p.click('[data-ag-retired]')
+  t(`${label}: pressed, it lists them, marked retired, with why`, await p.evaluate(() => { const c = document.querySelector('.ag-retired-list .ag-card[data-ag="bear"]'); return !!c && /retired/.test(c.querySelector('.ag-name').textContent) && /lost all 4/.test(c.textContent) }), true)
+  await p.click('[data-ag-retired]')
+  t(`${label}: and pressed again, hides them`, await p.evaluate(() => !!document.querySelector('.ag-retired-list')), false)
   t(`${label}: the chart has a line per agent and a legend`, await p.evaluate(() => [document.querySelectorAll('#agentArena .ag-chart svg path.ag-line').length, document.querySelectorAll('#agentArena .ag-leg').length]), [6, 6])
 
   // "let me press a standing bot from the combined chart, and make it that the pressed one

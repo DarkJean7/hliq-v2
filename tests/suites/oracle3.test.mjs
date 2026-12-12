@@ -50,7 +50,7 @@ console.log('-- Oracle 3.0x3: the same bot at 3× --')
   const calm = oracle3x3.decide(ctx({ readings: { A: R(70, 0.02) } }))[0], wild = oracle3x3.decide(ctx({ readings: { A: R(70, 0.10) } }))[0]
   t('a calm call: a third of the account at 3×, 1.5 times the size 3.0 opens',Math.abs(calm.notional - 1000 * 0.98 * 3 / 3) < 1e-6, calm)
   t('a wild one: the 5% risk cap of 3.0 still binds, so the same size as 3.0',Math.abs(wild.notional - oracle3.decide(ctx({ readings: { A: R(70, 0.10) } }))[0].notional) < 1e-6, wild)
-  t('in the live list beside 3.0', fs.readFileSync('src/agentrunner.js', 'utf8').includes('oracle3, oracle3x3, oracle4, indexBot'))
+  t('in the live list beside 3.0', fs.readFileSync('src/agentrunner.js', 'utf8').includes('oracle3, oracle3x3, oracle4, oracle41, indexBot'))
 }
 
 console.log('-- Oracle 4.0: 3.0 that lets a strong winner run --')
@@ -69,7 +69,7 @@ console.log('-- Oracle 4.0: 3.0 that lets a strong winner run --')
   t('the call fades: the stop catches up to half the best move', faded?.stopPx === 110 && !faded.trim, faded)
   const turned = scaleOut(h(116, { tier: 2, bestPx: 120 }), 60, { score: -50, t: NOW - H }, 1000, P4, NOW)
   t('the 1h call turns against it: the stop catches up too', turned?.stopPx === 110, turned)
-  t('in the live list after 3.0x3', fs.readFileSync('src/agentrunner.js', 'utf8').includes('oracle3, oracle3x3, oracle4, indexBot'))
+  t('in the live list after 3.0x3', fs.readFileSync('src/agentrunner.js', 'utf8').includes('oracle3, oracle3x3, oracle4, oracle41, indexBot'))
 }
 
 console.log('-- scaling out of a winner, by the signals --')

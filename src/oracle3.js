@@ -152,6 +152,17 @@ export const oracle3x3 = makeOracle3(ORACLE3, {
  *     not turned against it. Trims still happen; the stop catches up (break-even, then a share of
  *     the best move) once the call fades or turns.
  */
+/**
+ * Oracle 4.1 (2026-12-12): 4.0 was −23% in a week, 1 win in 10, with the largest losses its uncapped
+ * 90+ calls stopping out. 4.1 keeps 4.0's stop rule (held while the call is strong) and puts a risk
+ * cap back, at 7.5% rather than 3.0's 5%, so it separates the two changes 4.0 made at once.
+ */
+export const oracle41 = makeOracle3({ ...ORACLE3, risk: 0.075, stopOnFade: true }, {
+  id: 'oracle41', name: 'Oracle 4.1', color: '#a78bfa',
+  blurb: ['Oracle 4.0 with its risk cap back. The same entries, exits and profit-taking as 3.0, and 4.0\'s stop rule: the stop is not moved up while the 24h call is still strong and the 1-hour call agrees. Unlike 4.0, every new position — a 90+ call included — may lose at most 7.5% of the account at its stop.',
+          'El Oráculo 4.0 con su tope de riesgo de vuelta. Mismas entradas, salidas y toma de ganancias que 3.0, y la regla de stop de 4.0: el stop no se sube mientras la lectura de 24 h siga fuerte y la de 1 h esté de acuerdo. A diferencia de 4.0, cada nueva posición — también una lectura de 90+ — puede perder como mucho el 7,5% de la cuenta en su stop.'],
+})
+
 export const oracle4 = makeOracle3({ ...ORACLE3, uncapAt: 90, stopOnFade: true }, {
   id: 'oracle4', name: 'Oracle 4.0', color: '#e879f9',
   blurb: ['Oracle 3.0 that lets a strong winner run. Same entries, exits and profit-taking at +5%, +10% and +15% of the account, with two changes: a call of 90 or more opens at the full third of the account (no 5% risk cap), and the stop is not moved up while the 24h call is still strong and the 1-hour call agrees — it catches up to break-even and then to a share of the best profit once the call fades or turns.',

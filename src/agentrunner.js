@@ -23,8 +23,9 @@ import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { AGENTS, planOf, sizeFor, maxDrawdown, thin } from './agents.js'
 import { marketFor } from './paperhost.js'
-import { splitAdjusted, AGENTS_V2 } from './agents2.js'
-import { oracle3, oracle3x3, oracle4 } from './oracle3.js'
+import { splitAdjusted, AGENTS_V2, scalper2x3 } from './agents2.js'
+import { oracle3, oracle3x3, oracle4, oracle41 } from './oracle3.js'
+import { RETIRED, REVIEWS, reviewVerdict } from './agentretire.js'
 import { indexBot } from './indexbot.js'
 import { rektAgent, cleanConfig, initLearn } from './rekt.js'
 import { maxRunupPct } from './runup.js'
@@ -57,7 +58,9 @@ const sideOf = (szi) => (szi > 0 ? 'long' : 'short')
 // Oracle 3.0 is 1.0 with profit-taking (src/oracle3.js), on its own $1,000 like the rest; 3.0x3 is
 // the same bot at 3× leverage, beside it.
 // Insolvent Index trades only the featured "insolvent" index (src/indexbot.js).
-export const ALL_AGENTS = [...AGENTS, ...AGENTS_V2, oracle3, oracle3x3, oracle4, indexBot, rektAgent]
+// Retired bots stay in this list: their record is kept and shown behind "Show retired bots"
+// (src/agentretire.js says which, and why). They never run again.
+export const ALL_AGENTS = [...AGENTS, ...AGENTS_V2, scalper2x3, oracle3, oracle3x3, oracle4, oracle41, indexBot, rektAgent]
 
 export function createAgentRunner({ dir, paperHost, post, readings = () => ({}), fastReadings = () => ({}), indexOf = () => null, oracleDir, now = () => Date.now(), log = console, agents = ALL_AGENTS, rng = Math.random }) {
   mkdirSync(dir, { recursive: true })
@@ -383,13 +386,15 @@ export function createAgentRunner({ dir, paperHost, post, readings = () => ({}),
           board: boardRow(P, a),
         }
       })
-      boards.push({ id: a.id, hidden: a.personal ? !cfg.arena : false, row: { ...acct.board.row, updated: t }, fills: acct.board.fills })
+      // A retired bot leaves the paper leaderboard, and its curve ends where it retired.
+      boards.push({ id: a.id, hidden: as.retired ? true : a.personal ? !cfg.arena : false, row: { ...acct.board.row, updated: t }, fills: acct.board.fills })
       const lastPt = as.curve.at(-1)
-      if (!lastPt || t - lastPt[0] >= HOUR) as.curve.push([t, acct.equity])
+      if (!as.retired && (!lastPt || t - lastPt[0] >= HOUR)) as.curve.push([t, acct.equity])
       const closed = as.journal.filter(j => (j.kind === 'close' || j.kind === 'stop') && Number.isFinite(j.pnl))
-      const curve = [...as.curve, [t, acct.equity]]
+      const curve = as.retired ? [...as.curve] : [...as.curve, [t, acct.equity]]
       rows.push({
         id: a.id, name: a.name, color: a.color, blurb: a.blurb, lev: a.levOf?.(cfg) ?? a.lev, max: a.maxOf?.(cfg) ?? a.max, every: a.every, baseline: !!a.baseline,
+        retired: as.retired ?? null, review: !as.retired && REVIEWS[a.id] && !as.reviewed ? { at: REVIEWS[a.id].at, what: REVIEWS[a.id].what } : null,
         ...(a.personal ? { personal: true, hidden: !cfg.arena, config: cfg, learn: a.describe(as.learn ?? initLearn(t), cfg) } : {}),
         // When this run began: its curve's first point — Restart and Clear trades both empty it.
         since: curve[0]?.[0] ?? t,
@@ -424,12 +429,34 @@ export function createAgentRunner({ dir, paperHost, post, readings = () => ({}),
       const st = readJson(STATE) ?? emptyState()
       const t = now()
       const cmds = takeCommands()
-      if (!cmds.length && !agents.some(a => t - agentState(st, a.id).last >= a.every) && t - lastSummary < SUMMARY_MS) return
+      const live = agents.filter(a => !agentState(st, a.id).retired)
+      if (!cmds.length && !live.some(a => t - agentState(st, a.id).last >= a.every) && t - lastSummary < SUMMARY_MS) return
       if (cmds.length) {
         const m0 = await marketWith(agents.flatMap(a => agentState(st, a.id).held.map(h => h.coin)))
         for (const c of cmds) { try { applyCommand(st, c, m0) } catch (e) { log.warn?.(`[agents] control ${c.action}: ${e.message}`) } }
       }
-      const due = agents.filter(a => t - agentState(st, a.id).last >= a.every)
+      // Retirement: a decided one once its date has come, or a review that failed. The bot closes
+      // what it holds at the mark, once, and is never run again (src/agentretire.js).
+      const curves = Object.fromEntries(agents.map(a => [a.id, agentState(st, a.id).curve]))
+      const leaving = []
+      for (const a of live) {
+        const as = agentState(st, a.id)
+        if (RETIRED[a.id] && t >= RETIRED[a.id].at) { leaving.push([a, as, RETIRED[a.id].why]); continue }
+        if (!REVIEWS[a.id] || as.reviewed) continue
+        const v = reviewVerdict(a.id, REVIEWS[a.id], curves, t)
+        if (!v) continue
+        if (v.retire) leaving.push([a, as, v.why])
+        else { as.reviewed = t; as.journal.push({ t, kind: 'note', why: v.why[0] }) }
+      }
+      if (leaving.length) {
+        const m1 = await marketWith(leaving.flatMap(([, as]) => as.held.map(h => h.coin)))
+        for (const [a, as, why] of leaving) {
+          try { flatten(a, as, m1, 'retired') } catch (e) { log.warn?.(`[agents] retire ${a.id}: ${e.message}`) }
+          as.retired = { t, why }
+          as.journal.push({ t, kind: 'note', why: why[0] })
+        }
+      }
+      const due = live.filter(a => !agentState(st, a.id).retired && t - agentState(st, a.id).last >= a.every)
       const needDaily = due.some(a => a.uses ? a.uses.includes('daily') : (a.id !== 'oracle' && a.id !== 'hodl' && !a.fast))
       const ctxBase = {
         config: configOf(),

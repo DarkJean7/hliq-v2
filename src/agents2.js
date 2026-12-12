@@ -375,3 +375,15 @@ export const AGENTS_V2 = [
     },
   },
 ]
+
+/**
+ * Scalper 2.0 at 3× (2026-12-12): the smallest drawdown on the board (9.7% in its first twelve
+ * days, +14%), so the one with room for more leverage. Its own $1,000 beside the 2× one, the same
+ * rules, so the pair measures leverage alone. Kept out of AGENTS_V2, which is one 2.0 per v1 bot.
+ */
+const _s2 = AGENTS_V2.find(a => a.id === 'scalper2')
+export const scalper2x3 = {
+  ..._s2, id: 'scalper2x3', v2: undefined, name: 'Scalper 2.0x3', color: '#fb923c', lev: 3,
+  blurb: ['Scalper 2.0 at 3× leverage instead of 2×, and nothing else changed: the same 1-hour calls, stops, take-profit and 6-hour limit, on its own $1,000 so the two compare leverage alone.',
+          'Scalper 2.0 con apalancamiento 3× en vez de 2×, y nada más cambia: mismas lecturas de 1 h, stops, toma de ganancias y límite de 6 horas, con sus propios $1,000 para comparar solo el apalancamiento.'],
+}

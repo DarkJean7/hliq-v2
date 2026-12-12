@@ -39,6 +39,10 @@ function secHtml(a, key, title, count, inner) {
   return `<button type="button" class="ag-sec${on ? ' on' : ''}" data-ag-sec="${esc(k)}" aria-expanded="${on}"><span class="ag-sec-car">${on ? '▾' : '▸'}</span>${title}<i class="ag-sec-n">${count}</i></button>${on ? inner : ''}`
 }
 let focus = null                     // the bot picked on the chart: its line on top, the rest faded
+// Retired bots (src/agentretire.js) are out of the standings and the chart, listed only behind
+// this button: "do it but has retired and have a button to see the retired bots".
+let showRetired = false
+const activeAgents = () => (data?.agents ?? []).filter(a => !a.retired)
 // "make the bot pit chart expandable": the chart opened over the whole screen. Its layer hangs off
 // document.body, not the tab, so no transformed ancestor can trap its position: fixed.
 let expanded = false, fullEl = null
@@ -154,7 +158,7 @@ function cardHtml(a, hodl, rank) {
   return `<div class="ag-card${isOpen ? ' open' : ''}${a.baseline ? ' base' : ''}" data-ag="${esc(a.id)}">
     <button class="ag-head" data-ag-open="${esc(a.id)}" aria-expanded="${isOpen}">
       <span class="ag-rank">${rank}</span>
-      <span class="ag-name"><i style="background:${a.color}"></i>${esc(a.name)}${a.baseline ? `<em>${T('benchmark', 'referencia')}</em>` : ''}${a.personal ? `<em class="ag-yours">${T('yours · learning', 'tuyo · aprendiendo')}</em>` : ''}${a.hidden ? `<em>${T('not in the Bot Pit', 'fuera del Bot Pit')}</em>` : ''}</span>
+      <span class="ag-name"><i style="background:${a.color}"></i>${esc(a.name)}${a.baseline ? `<em>${T('benchmark', 'referencia')}</em>` : ''}${a.personal ? `<em class="ag-yours">${T('yours · learning', 'tuyo · aprendiendo')}</em>` : ''}${a.hidden ? `<em>${T('not in the Bot Pit', 'fuera del Bot Pit')}</em>` : ''}${a.retired ? `<em class="ag-retired-tag">${T('retired', 'retirado')} ${esc(dday(a.retired.t))}</em>` : ''}${a.review ? `<em class="ag-review-tag" title="${esc(T(a.review.what?.[0] ?? '', a.review.what?.[1] ?? a.review.what?.[0] ?? ''))}">${T('review', 'revisión')} ${esc(dday(a.review.at))}</em>` : ''}</span>
       <span class="ag-ret ${cls(a.ret)}">${sgnPct(a.ret)}</span>
       <span class="ag-chev">${isOpen ? '▴' : '▾'}</span>
     </button>
@@ -171,6 +175,8 @@ function cardHtml(a, hodl, rank) {
       return `<div class="ag-actions"><button type="button" class="ag-pick${lit ? ' on' : ''}" data-ag-focus="${esc(a.id)}" data-ag-pick aria-pressed="${lit}">`
         + `<i style="background:${a.color}"></i>${lit ? T('Highlighted', 'Destacado') : T('Highlight on chart', 'Destacar en el gráfico')}</button></div>`
     })()}
+    ${a.retired ? `<p class="ag-retired-why">${esc(T(a.retired.why?.[0] ?? '', a.retired.why?.[1] ?? a.retired.why?.[0] ?? ''))}</p>` : ''}
+    ${a.review ? `<p class="ag-review-why">${esc(T(`On ${dday(a.review.at)} it is retired if it is ${a.review.what?.[0] ?? ''}.`, `El ${dday(a.review.at)} se retira si está ${a.review.what?.[1] ?? a.review.what?.[0] ?? ''}.`))}</p>` : ''}
     <div class="ag-stats">
       ${kv(T('Equity', 'Capital'), usd(a.equity))}
       ${kv(T('Unrealized PnL', 'PnL no realizado'), sgnUsd(upnl), cls(upnl))}
@@ -209,7 +215,7 @@ function cardHtml(a, hodl, rank) {
  * not on the board to be followed.
  */
 function followHtml(a) {
-  if (a.baseline || a.hidden) return ''
+  if (a.baseline || a.hidden || a.retired) return ''
   return `<div class="ag-follow"><button type="button" data-ag-follow="${esc(a.id)}">⇄ ${T('Follow this bot', 'Seguir este bot')}</button>
     <span>${T('Copy its next trades onto your paper or real account.', 'Copia sus próximas operaciones en tu cuenta de papel o real.')}</span></div>`
 }
@@ -218,14 +224,19 @@ function bodyHtml() {
   if (err && !data) return `<div class="ag-msg">${T('Could not load the arena', 'No se pudo cargar la arena')}: ${esc(err)}</div>`
   if (!data) return `<div class="ag-msg">${T('Loading…', 'Cargando…')}</div>`
   if (!Array.isArray(data.agents)) return `<div class="ag-msg">${T('The bots are starting up — their first look is within a minute or two. Check back shortly.', 'Los bots están arrancando — su primera revisión es en uno o dos minutos. Vuelve en breve.')}</div>`
-  const agents = data.agents
+  const agents = activeAgents()
+  const retired = data.agents.filter(a => a.retired).sort((p, q) => q.ret - p.ret)
   const hodl = agents.find(a => a.baseline)
   const ranked = [...agents].sort((p, q) => q.ret - p.ret)
   return `<p class="ag-intro">${T(`${agents.length} paper bots, $1,000 each, trading live Hyperliquid prices since ${esc(dday(data.started))}. Same fees, slippage and funding as your paper account. Paper money — not advice.`, `${agents.length} bots de papel, $1.000 cada uno, operando precios reales de Hyperliquid desde ${esc(dday(data.started))}. Mismas comisiones, deslizamiento y funding que tu cuenta de papel. Dinero ficticio — no es asesoría.`)}</p>
     <h3 class="ag-h">${T('Return since start', 'Rentabilidad desde el inicio')}</h3>
     ${chartHtml(agents, chartWidth())}
     <div class="ag-board-h"><h3 class="ag-h">${T('Standings', 'Clasificación')}</h3><span class="ag-upd">${T('updated', 'actualizado')} ${esc(dt(data.at))}</span></div>
-    <div class="ag-cards">${ranked.map((a, i) => cardHtml(a, hodl, i + 1)).join('')}</div>`
+    <div class="ag-cards">${ranked.map((a, i) => cardHtml(a, hodl, i + 1)).join('')}</div>
+    ${retired.length ? `<button type="button" class="ag-retired-btn" data-ag-retired aria-expanded="${showRetired}">${showRetired
+      ? T('Hide retired bots', 'Ocultar bots retirados')
+      : T(`Show retired bots (${retired.length})`, `Ver bots retirados (${retired.length})`)}</button>
+    ${showRetired ? `<div class="ag-cards ag-retired-list">${retired.map(a => cardHtml(a, hodl, '–')).join('')}</div>` : ''}` : ''}`
 }
 
 // The chart's inner width: the scroller less its padding, the chart's border and padding.
@@ -261,10 +272,10 @@ function paintFull() {
     wire(fullEl)
   }
   const pad = 28
-  fullEl.innerHTML = chartHtml(data.agents, innerWidth - pad - 22, 220)
+  fullEl.innerHTML = chartHtml(activeAgents(), innerWidth - pad - 22, 220)
   // Measure the legend as it wrapped at this width, then give the plot the rest of the height.
   const leg = fullEl.querySelector('.ag-legend')?.offsetHeight ?? 40
-  fullEl.innerHTML = chartHtml(data.agents, innerWidth - pad - 22, innerHeight - pad - leg - 30)
+  fullEl.innerHTML = chartHtml(activeAgents(), innerWidth - pad - 22, innerHeight - pad - leg - 30)
 }
 function closeFull() {
   expanded = false
@@ -293,7 +304,7 @@ function onMove(e) {
   const sx = (e.clientX - rc.left) / rc.width * W
   if (sx < L || sx > W - R) { tip.style.display = 'none'; cross.style.display = 'none'; return }
   const t = t0 + (sx - L) / (W - L - R) * (t1 - t0)
-  const rows = data.agents.map(a => ({ a, v: valueAt(pctCurve(a), t) })).filter(r => r.v != null).sort((p, q) => q.v - p.v)
+  const rows = activeAgents().map(a => ({ a, v: valueAt(pctCurve(a), t) })).filter(r => r.v != null).sort((p, q) => q.v - p.v)
   if (!rows.length) return
   cross.setAttribute('x1', sx); cross.setAttribute('x2', sx); cross.style.display = ''
   tip.innerHTML = `<div class="ag-tip-t">${esc(dt(t))}</div>` + rows.map(r => `<div${r.a.id === focus ? ' class="on"' : ''}><i style="background:${r.a.color}"></i>${esc(r.a.name)}<b>${sgnPct(r.v)}</b></div>`).join('')
@@ -342,6 +353,7 @@ function wire(ov) {
       const b = e.target.closest('[data-ag-open]')
       if (b) { const id = b.dataset.agOpen; open.has(id) ? open.delete(id) : open.add(id); paint() }
       if (e.target.closest('[data-ag-expand]')) { expanded = !expanded; expanded ? paintFull() : closeFull(); return }
+      if (e.target.closest('[data-ag-retired]')) { showRetired = !showRetired; paint(); return }
       const sc = e.target.closest('[data-ag-sec]')
       if (sc) { const k = sc.dataset.agSec; secOpen.has(k) ? secOpen.delete(k) : secOpen.add(k); paint(); return }
       const f = e.target.closest('[data-ag-focus]')
