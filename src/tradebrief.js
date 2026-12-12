@@ -34,10 +34,19 @@
  * "below the new markets data, lets add the recent trades made in the selected asset. show 3, as
  * unexpanded and 10 when expanded" -- the account's own (src/tradefills.js). fills(coin) → this
  * account's fills in the market, or null while they have not loaded; undefined leaves the card out.
+ *
+ * ── order, and a suggestion ──
+ * "lets rearrange and move signals above analysis tab(in trade tab). lets also update the signals
+ * card to be more relevant. i want for it to literally give me suggestion". Signals comes first,
+ * and opens with src/tradesuggest.js: a verdict, what to do, and why. suggestInputs(coin) →
+ * { closes, funding } from main.js; open interest and the Oracle's calls come from /coin-pulse
+ * (our server, not the exchange's budget). origName(coin) is the name the server knows it by.
  */
 import { analysisFor, analysisState, ensureAnalysis, setAnalysisDeps, setupHead, fmtPx, normCoin } from './analysis.js'
 import { loadMarketMeta, marketMeta, marketFacts, marketCardHtml } from './trademkt.js'
 import { recentTrades, myTradesCardHtml } from './tradefills.js'
+import { suggest, suggestHtml, pulseFor } from './tradesuggest.js'
+import { change, flowOf } from './oipulse.js'
 
 const LOAD_AFTER_MS = 1500
 const TICK_MS = 5000
@@ -47,10 +56,11 @@ const HOSTS = ['mobTradeBrief', 'deskTradeBrief']
 
 let ctx = { T: (en) => en, limited: () => false, price: () => null, position: () => null, prv: (x) => x, open: null,
   signals: () => null, loadSignals: () => {}, openSignals: null, market: () => null, openMarkets: null,
-  fills: () => undefined, combined: () => false, openTrades: null }
+  fills: () => undefined, combined: () => false, openTrades: null,
+  suggestInputs: () => null, origName: (c) => c }
 let coin = null, ac = null, loadT = null, timer = null, paintedAt = 0, paintedState = null, paintedSig = ''
 // My trades: folded to three until asked for ten. Kept across markets -- a preference, not a market's.
-let tradesOpen = false, paintedFills = ''
+let tradesOpen = false, paintedFills = '', paintedSug = ''
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 const T = (en, es) => ctx.T(en, es)
@@ -145,7 +155,31 @@ function analysisHtml() {
     : T('Reading the levels…', 'Leyendo los niveles…'))
 }
 
-function signalsHtml(sig) {
+/** The suggestion for the market on screen, or null while it cannot be worked out yet. */
+function suggestion() {
+  if (!readable(coin)) return null
+  let inp = null
+  try { inp = ctx.suggestInputs(coin) } catch {}
+  if (!inp?.closes) return null
+  const name = ctx.origName(coin)
+  const pl = pulseFor(name)
+  const series = pl?.oi ?? null
+  const d24 = series ? change(series, 24) : null, d4 = series ? change(series, 4) : null
+  const r = analysisState(coin) === 'ok' ? analysisFor(coin, ctx.price(coin)) : null
+  const p = ctx.position(coin)
+  try {
+    return suggest({
+      closes: inp.closes, price: ctx.price(coin), funding: inp.funding,
+      oi: series ? { d24, d4, flow24: flowOf(d24), flow4: flowOf(d4) } : null,
+      oracle: pl?.oracle ?? null, setup: r?.setup ?? null,
+      pos: p ? { side: p.side, hedged: p.hedged } : null,
+    }, T)
+  } catch { return null }
+}
+/** What would change the suggestion on screen. */
+const sugSig = (g) => g ? [g.verdict, g.score, g.confidence, g.action.kind, g.risks.length, ...g.factors.map(x => x.known ? x.score : 'u')].join(',') : ''
+
+function signalsHtml(sig, sg) {
   if (!sig) return ''
   const head = `<div class="tb-top"><span>${T('Signals', 'Señales')}</span>
     ${ctx.openSignals ? `<button type="button" data-tb-signals>${T('Full signals', 'Señales completas')} →</button>` : ''}</div>`
@@ -158,6 +192,7 @@ function signalsHtml(sig) {
   const cells = (row) => (row ?? []).map(([label, v]) => `<div class="tb-perf-c"><span>${esc(label)}</span><b class="${v == null ? '' : v >= 0 ? 'up' : 'dn'}">${v == null ? '—' : (v >= 0 ? '+' : '') + v.toFixed(2) + '%'}</b></div>`).join('')
   const inds = sig.inds.map(i => `<div class="tb-ind"><span>${esc(i.label)}</span><b class="${i.tone === 'pos' ? 'up' : i.tone === 'neg' ? 'dn' : i.tone === 'warn' ? 'warn' : ''}">${esc(i.head)}</b></div>`).join('')
   return `<div class="tb-card">${head}
+    ${suggestHtml(sg, { T, fmtPx, esc })}
     <div class="tb-perf">${cells(sig.perf)}${cells(sig.perfLong)}</div>
     ${inds ? `<div class="tb-inds">${inds}</div><div class="tb-note">${T('Indicators over the last 30 days of hourly candles. They describe, they do not predict.', 'Indicadores sobre los últimos 30 días de velas horarias. Describen, no predicen.')}</div>` : ''}
   </div>`
@@ -196,10 +231,15 @@ function paint() {
   if (!el) return
   paintedAt = Date.now()
   if (!readable(coin)) { el.innerHTML = ''; paintedSig = ''; paintedFills = ''; return }
-  const sig = sigOf(), f = fillsOf()
+  const sig = sigOf(), f = fillsOf(), sg = suggestion()
   paintedSig = JSON.stringify(sig)
   paintedFills = fillsSig(f)
-  el.innerHTML = analysisHtml() + signalsHtml(sig) + marketHtml() + tradesHtml(f)
+  paintedSug = sugSig(sg)
+  // The "Why" list stays open across a repaint if it was open.
+  const why = !!el.querySelector('.ts-why[open]')
+  // Signals first: "move signals above analysis".
+  el.innerHTML = signalsHtml(sig, sg) + analysisHtml() + marketHtml() + tradesHtml(f)
+  if (why) el.querySelector('.ts-why')?.setAttribute('open', '')
 }
 
 async function load() {
@@ -225,7 +265,7 @@ function tick() {
   load()
   // Signals arrive on the Signals tab's own queue, so a change in what they say is what repaints.
   // A new fill of yours repaints too: the card is about what you just did.
-  if (analysisState(coin) !== paintedState || JSON.stringify(sigOf()) !== paintedSig || fillsSig(fillsOf()) !== paintedFills || Date.now() - paintedAt >= REPAINT_MS) paint()
+  if (analysisState(coin) !== paintedState || JSON.stringify(sigOf()) !== paintedSig || fillsSig(fillsOf()) !== paintedFills || sugSig(suggestion()) !== paintedSug || Date.now() - paintedAt >= REPAINT_MS) paint()
 }
 
 export function initTradeBrief(opts) {

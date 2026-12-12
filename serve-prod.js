@@ -26,6 +26,7 @@ import { BTC_KNOWN } from './src/btcknown.js'
 import { snapOf, addSnap, hlFlows, byCoin, btcFlows, WINDOWS as FLOW_WINDOWS } from './src/flowcalc.js'
 import { emptyLog, cleanSubmission, addEntry, dueEntries, gradeDue, recordOf, compact, hasEntry, callAt, OL_HOURS } from './src/outlooklog.js'
 import { createOracleLogger } from './src/oraclelogger.js'
+import { rowsOf, addSample, seriesFor, OI_EVERY_MS } from './src/oipulse.js'
 import { createAgentRunner, latestReadings } from './src/agentrunner.js'
 import { paperBoard, isAgentName } from './src/paperboard.js'
 import { fetchQuotes, normAnyAddr, normTokenAddr, pickDeepest, normNet, quoteKey, dsFindUrl, pickNetwork, MAX_PER_REQUEST as OFFEX_MAX } from './src/offex.js'
@@ -313,6 +314,51 @@ function flowsPayload(d) {
 }
 setTimeout(() => { flowsRefresh() }, 20_000).unref?.()
 setInterval(() => { flowsRefresh() }, 5 * 60_000).unref?.()
+
+// ── Open interest per market, over time (src/oipulse.js; read by src/tradesuggest.js) ─────────
+// Hyperliquid has no OI history, and the Trade tab's suggestion needs to know whether positions
+// are opening or closing into a move. One metaAndAssetCtxs for the main dex (weight 20) every 15
+// minutes, and the builder dexes' (weight 20 each) once an hour: ~2 weight a minute, against the
+// 100 a minute the Oracle logger allows itself. Three days kept. One worker samples (lock file),
+// every worker reads the file.
+const OIP_FILE = join(__dirname, 'data', 'oi-pulse.json')
+const OIP_LOCK = OIP_FILE + '.lock'
+const OIP_HIP3_EVERY = 60 * 60_000
+let oipData = null, oipMtime = 0, oipInflight = null
+function oipFromDisk() {
+  try {
+    const m = statSync(OIP_FILE).mtimeMs
+    if (m === oipMtime && oipData) return
+    oipData = JSON.parse(readFileSync(OIP_FILE, 'utf8')); oipMtime = m
+  } catch {}
+}
+function oipRefresh() {
+  if (oipInflight) return oipInflight
+  oipInflight = (async () => {
+    oipFromDisk()
+    const d = oipData ? structuredClone(oipData) : { coins: {}, at: 0, hip3At: 0 }
+    if (Date.now() - (d.at ?? 0) < OI_EVERY_MS - 30_000) return
+    try { if (Date.now() - statSync(OIP_LOCK).mtimeMs < 5 * 60_000) return } catch {}
+    try { mkdirSync(dirname(OIP_FILE), { recursive: true }); writeFileSync(OIP_LOCK, String(process.pid)) } catch {}
+    const t = Date.now()
+    addSample(d, t, rowsOf(await popInfo({ type: 'metaAndAssetCtxs' })))
+    if (t - (d.hip3At ?? 0) >= OIP_HIP3_EVERY - 60_000) {
+      try {
+        const names = ((await popInfo({ type: 'perpDexs' })) ?? []).map(x => x?.name).filter(Boolean)
+        for (const dex of names) {
+          await new Promise(r => setTimeout(r, POP_GAP))
+          addSample(d, t, rowsOf(await popInfo({ type: 'metaAndAssetCtxs', dex })))
+        }
+        d.hip3At = t
+      } catch (e) { if (!e.rateLimited) console.warn('[oi-pulse] builder dexes:', e.message) }
+    }
+    oipData = d
+    try { writeAtomic(OIP_FILE, JSON.stringify(d)) } catch {}
+  })().finally(() => { oipInflight = null; try { if (readFileSync(OIP_LOCK, 'utf8') === String(process.pid)) unlinkSync(OIP_LOCK) } catch {} }).catch(e => console.warn('[oi-pulse] refresh failed:', e.message)).finally(() => { oipInflight = null })
+  return oipInflight
+}
+setTimeout(() => { oipRefresh() }, 30_000).unref?.()
+setInterval(() => { oipRefresh() }, 60_000).unref?.()
 
 // The Real board's performance lines (/lb-series?board=real): a round like Popular's, over the
 // wallets the board lists (hliq-strat's /api/leaderboard, hidden ones never), one portfolio call
@@ -1641,6 +1687,21 @@ createServer((req, res) => {
   // most every fifteen minutes and only while someone is looking. Paper: from the stores this
   // server already holds (linked accounts and the agents; src/paperview.js), no Hyperliquid call.
   // ── /whale-flows: Research → Whale Flows (src/flowsview.js) ─────────────────────────────────
+  // The Trade tab's suggestion (src/tradesuggest.js): this market's open interest over the last
+  // three days, and the Oracle's newest calls on it. Public market data, read-only, no address.
+  if (url === '/coin-pulse') {
+    if (req.method !== 'GET') { res.writeHead(405).end(); return }
+    const coin = String(new URL(req.url, 'http://x').searchParams.get('coin') ?? '')
+    if (!coin || coin.length > 40 || !/^[A-Za-z0-9:@._/-]+$/.test(coin)) { res.writeHead(400).end(); return }
+    oipFromDisk()
+    const now = Date.now(), log = olLoad()
+    const oracle = {}
+    for (const h of [1, 4, 24]) oracle['h' + h] = callAt(log, coin, h, now)
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=120' })
+      .end(JSON.stringify({ coin, at: oipData?.at ?? null, oi: seriesFor(oipData, coin), oracle }))
+    return
+  }
+
   if (url === '/whale-flows') {
     if (req.method !== 'GET') { res.writeHead(405).end(); return }
     flowsFromDisk()

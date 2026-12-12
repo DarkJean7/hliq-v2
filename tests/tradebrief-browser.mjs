@@ -49,12 +49,22 @@ const FILLS = (() => {
   return out.sort((a, b) => b.time - a.time)
 })()
 
+// The suggestion's inputs (src/tradesuggest.js). Our server's /coin-pulse: open interest up 5%
+// over a day while the price rose (new positions opening), and the Oracle calling it up.
+const PULSE = () => {
+  const now = Date.now(), oi = []
+  for (let h = 30; h >= 0; h--) oi.push([now - h * 3600e3, 1000 * (1 + (30 - h) * 0.002), 100 * (1 + (30 - h) * 0.001), 0])
+  return { coin: 'ETH', at: now, oi, oracle: { h1: null, h4: null, h24: { t: now, score: 60, lean: 'up' } } }
+}
+// Two weeks of hourly funding, the newest the lowest of them: shorts crowding in.
+const FUNDING = () => Array.from({ length: 336 }, (_, i) => ({ coin: 'ETH', fundingRate: String(i === 335 ? -0.00005 : 0.00001 + (i % 7) * 1e-6), premium: '0', time: Date.now() - (336 - i) * 3600e3 }))
+
 const b = await chromium.launch()
-async function open(opts) {
+async function open(opts, gate = null) {
   const ctx = await b.newContext(opts)
   try { await ctx.routeWebSocket(/hyperliquid/i, ws => ws.close()) } catch {}
   const asked = []
-  await ctx.route(/api\.hyperliquid\.xyz/, (route) => {
+  await ctx.route(/api\.hyperliquid\.xyz/, async (route) => {
     let q = {}
     try { q = JSON.parse(route.request().postData() || '{}') } catch {}
     if (q.type === 'candleSnapshot') {
@@ -62,7 +72,10 @@ async function open(opts) {
       const iv = q.req.interval
       return route.fulfill({ json: candles(iv, iv === '4h' ? 600 : iv === '1d' ? 400 : iv === '1w' ? 120 : 800) })
     }
+    // Held back on request: the positions arriving after the Trade screen has opened.
+    if (gate && q.type === 'clearinghouseState') await gate
     const json = q.type === 'l2Book' ? book() : q.type === 'clearinghouseState' ? clearing()
+      : q.type === 'fundingHistory' ? FUNDING()
       : q.type === 'allMids' ? { ETH: '100', BTC: '50000' }
       : q.type === 'meta' ? { universe: [{ name: 'BTC', szDecimals: 5, maxLeverage: 40 }, { name: 'ETH', szDecimals: 4, maxLeverage: 25 }] }
       : q.type === 'metaAndAssetCtxs' ? [{ universe: [{ name: 'BTC', szDecimals: 5, maxLeverage: 40 }, { name: 'ETH', szDecimals: 4, maxLeverage: 25 }] }, [{ markPx: '50000', midPx: '50000', funding: '0', openInterest: '1', dayNtlVlm: '1', prevDayPx: '50000' }, { markPx: '100', midPx: '100', funding: '0', openInterest: '1', dayNtlVlm: '1', prevDayPx: '100' }]]
@@ -72,6 +85,7 @@ async function open(opts) {
     return route.fulfill({ json })
   })
   await ctx.route('**/api/**', (route) => route.fulfill({ status: 503, body: 'offline in test' }))
+  await ctx.route('**/coin-pulse**', (route) => route.fulfill({ json: PULSE() }))
   // The Market card's one request. Our own server, so it is not under /api/ and the rule above
   // does not catch it -- unstubbed it would reach DefiLlama for real and the suite would stop
   // being hermetic.
@@ -89,7 +103,10 @@ async function open(opts) {
   })
   await p.reload({ waitUntil: 'domcontentloaded' })
   await p.waitForFunction(() => !!window.loadDashboard && !!window.__selectCoin, null, { timeout: 60000 })
-  await p.evaluate((a) => { document.getElementById('walletInput').value = a; return window.loadDashboard() }, ADDR)
+  const loading = p.evaluate((a) => { document.getElementById('walletInput').value = a; return window.loadDashboard() }, ADDR)
+  // With the positions held back the load cannot finish until they are let through, so it is
+  // left running, as a slow one would be, rather than waited on.
+  if (gate) loading.catch(() => {}); else await loading
   return { p, asked, ctx }
 }
 // Analysis's own requests: 4h and weekly. Daily is read by the Signals card as well, and hourly by the chart.
@@ -117,8 +134,24 @@ console.log('-- desktop --')
   const cards = await p.$$eval('#deskTradeBrief > .tb-card', es => es.map(e => e.querySelector('.tb-top span').textContent))
   await p.waitForSelector('#deskTradeBrief .tf-row', { timeout: 20000 })
   const cards2 = await p.$$eval('#deskTradeBrief > .tb-card', es => es.map(e => e.querySelector('.tb-top span').textContent))
-  t('the Signals card sits under the Analysis one, Market under that, and My trades last',
-    JSON.stringify(cards2) === JSON.stringify(['Analysis', 'Signals', 'Market', 'My trades · ETH']), { cards, cards2 })
+  // "lets rearrange and move signals above analysis tab(in trade tab)".
+  t('Signals comes first, then Analysis, Market, and My trades last',
+    JSON.stringify(cards2) === JSON.stringify(['Signals', 'Analysis', 'Market', 'My trades · ETH']), { cards, cards2 })
+
+  // "i want for it to literally give me suggestion".
+  await p.waitForFunction(() => /Open interest \+/.test(document.querySelector('#deskTradeBrief .ts-why')?.textContent ?? ''), null, { timeout: 20000 }).catch(() => {})
+  const sg = await p.evaluate(() => {
+    const el = document.querySelector('#deskTradeBrief > .tb-card:first-of-type .ts')
+    return el && { head: el.querySelector('.ts-h').textContent, act: el.querySelector('.ts-act').textContent,
+      rows: [...el.querySelectorAll('.ts-f')].map(r => r.textContent.replace(/\s+/g, ' ').trim()) }
+  })
+  t('the Signals card opens with a suggestion', !!sg && /^(Lean long|Lean short|Wait)/.test(sg.head), sg)
+  t('that says what to do, in prices', !!sg && /\d/.test(sg.act) && sg.act.length > 20, sg?.act)
+  t('holding a long, it speaks about the long', !!sg && /your long/.test(sg.act), sg?.act)
+  t('and shows its working: six factors', sg?.rows.length === 6, sg?.rows)
+  t('open interest is read against price from the server\'s readings', !!sg?.rows.find(r => /Open interest \+\d\.\d% with price \+\d\.\d% \(24h\): new positions/.test(r)), sg?.rows)
+  t('funding is read against its own two weeks', !!sg?.rows.find(r => /Funding is (the lowest of|lower than \d+% of) the last 14 days/.test(r)), sg?.rows)
+  t('and the Oracle\'s call is in it', !!sg?.rows.find(r => /Oracle 24h call: \+60/.test(r)), sg?.rows)
 
   // "below the new markets data, lets add the recent trades made in the selected asset. show 3,
   // as unexpanded and 10 when expanded" -- the account's own (src/tradefills.js).
@@ -145,7 +178,7 @@ console.log('-- desktop --')
   // Scoped to the Signals card. These used to index #deskTradeBrief .tb-perf-c, which was every
   // window cell on the tab -- fine while Signals was the only card with a window strip, and
   // wrong the moment the Market card arrived with one of its own.
-  const SIG = '#deskTradeBrief > .tb-card:nth-of-type(2)'
+  const SIG = '#deskTradeBrief > .tb-card:nth-of-type(1)'
   const perf = await p.$$eval(SIG + ' .tb-perf-c', es => es.map(e => e.textContent.trim()))
   t('with every window, 1H included, as a percentage', perf.slice(0, 4).every(x => /^(1H|24H|7D|30D)[+-]\d+\.\d\d%$/.test(x)), perf)
   // "another row of timeframes under the current one with the longer timeframes".
@@ -202,9 +235,20 @@ console.log('-- desktop --')
 
 console.log('-- phone --')
 {
-  const { p, ctx } = await open({ ...devices['iPhone 14 Pro'] })
+  let release
+  const gate = new Promise(r => { release = r })
+  const { p, ctx } = await open({ ...devices['iPhone 14 Pro'] }, gate)
   await p.waitForFunction(() => !!window.mobVGoTab && !!window._mobSelectMarket, null, { timeout: 30000 })
   await p.evaluate(() => { window.mobVGoTab('trade'); window._mobSelectMarket('ETH') })
+  // "in mobile "trade" tab its missing the position card of the chosen asset": the screen opened
+  // before the positions had loaded, and was never redrawn when they did.
+  await p.waitForSelector('#mobTdPos', { state: 'attached', timeout: 30000 })
+  t('opened before the positions load, there is no position card yet', !/Your position/.test(await p.$eval('#mobTdPos', e => e.textContent)))
+  release()
+  await p.waitForFunction(() => /Your position/.test(document.getElementById('mobTdPos')?.textContent ?? ''), null, { timeout: 30000 }).catch(() => {})
+  t('when they arrive, the card appears without changing coin', /Your position/.test(await p.$eval('#mobTdPos', e => e.textContent)))
+  t('with this position in it', /Margin & risk/.test(await p.$eval('#mobTdPos', e => e.textContent)))
+  t('above the Signals card', await p.evaluate(() => !!(document.getElementById('mobTdPos').compareDocumentPosition(document.getElementById('mobTradeBrief')) & Node.DOCUMENT_POSITION_FOLLOWING)))
   await p.waitForSelector('#mobTradeBrief .tb-h', { timeout: 30000 })
   const txt = await p.$eval('#mobTradeBrief', e => e.textContent)
   t('the phone shows the read too', /Support/.test(txt) && /Resistance/.test(txt), txt)
@@ -212,8 +256,10 @@ console.log('-- phone --')
   await p.waitForSelector('#mobTradeBrief .tb-perf', { timeout: 20000 })
   await p.waitForFunction(() => /Open interest/.test(document.getElementById('mobTradeBrief')?.textContent ?? ''), null, { timeout: 20000 }).catch(() => {})
   await p.waitForSelector('#mobTradeBrief .tf-row', { timeout: 20000 })
-  t('and the Signals, Market and My trades cards under it', await p.$$eval('#mobTradeBrief > .tb-card', es => es.length) === 4,
+  t('Signals first on the phone too, then Analysis, Market and My trades',
+    JSON.stringify(await p.$$eval('#mobTradeBrief > .tb-card', es => es.map(e => e.querySelector('.tb-top span')?.textContent))) === JSON.stringify(['Signals', 'Analysis', 'Market', 'My trades · ETH']),
     await p.$$eval('#mobTradeBrief > .tb-card', es => es.map(e => e.querySelector('.tb-top span')?.textContent)))
+  t('with the suggestion at its top', !!(await p.$('#mobTradeBrief > .tb-card:first-of-type .ts .ts-act')))
   t('the phone lists three trades too', await p.$$eval('#mobTradeBrief .tf-row', es => es.length) === 3)
   await p.click('#mobTradeBrief [data-tb-fills-more]')
   t('and ten when expanded', await p.$$eval('#mobTradeBrief .tf-row', es => es.length) === 10)

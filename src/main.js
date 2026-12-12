@@ -22837,6 +22837,15 @@ function _mobUpdateTradeDetailLive() {
   const coin = _mobTradeDetailCoin
   if (!coin) return
   const mark  = _livePx(coin)
+  // The position cards: at most once a second (this runs on every candle message), and only
+  // written when they would read differently.
+  const posEl = document.getElementById('mobTdPos')
+  if (posEl && Date.now() - (posEl.__at ?? 0) >= 1000) {
+    posEl.__at = Date.now()
+    const display = _spotNameMap[coin] ?? _mktDisplay(coin) ?? coin.replace(/.*:/, '')
+    const html = _mobTdPosHtml(coin, display, mark)
+    if (posEl.__html !== html) { posEl.__html = html; posEl.innerHTML = html }
+  }
   const intEl = document.getElementById('mobTdPxInt')
   const decEl = document.getElementById('mobTdPxDec')
   // Change-guarded writes ONLY. This runs on every candle WS message (many/sec); rewriting
@@ -25809,47 +25818,15 @@ function _hlTradeUrl(coin) {
   return `https://app.hyperliquid.xyz/trade/${coin}`
 }
 
-function _mobRenderTradeDetail(el) {
-  el.style.overflow      = 'hidden'
-  el.style.padding       = '0'
-  el.style.display       = 'flex'
-  el.style.flexDirection = 'column'
-  el.style.minHeight     = '0'
-  // .mob-v-content is flex:1 0 auto (grows with content, page scrolls) — but this
-  // screen needs the sticky Long/Short bar pinned in view, so bound it to the
-  // viewport and let .mob-trade-scroll do the scrolling instead.
-  el.style.height        = '100vh'
-  el.style.height        = '100dvh'
-
-  // Clean up any running chart/ws from a previous render
-  _closeMobCandleWs()
-  destroyMobTradeChart()
-
-  const coin    = state.selectedCoin || 'BTC'
-  const display = _spotNameMap[coin] ?? _mktDisplay(coin) ?? coin.replace(/.*:/, '')
-  const coinFav = loadFavCoins().includes(coin)
-  const isSpot  = coin.startsWith('@') || !!_spotNameMap[coin]
-  const isHip3  = coin.includes(':')
-  const badge   = isSpot ? 'SPOT' : isHip3 ? 'HIP-3' : 'PERP'
-  const quote   = isSpot ? 'SPOT' : 'PERP'
-  const ctx     = _mktCtxMap[coin]
-  const mark    = _livePx(coin)
-  const chg24   = ctx?.change24 ?? 0
-  const chgAbs  = ctx?.change24Abs ?? 0
-  const chgClr  = chg24 >= 0 ? 'var(--green)' : 'var(--red)'
-  const chgBg   = chg24 >= 0 ? 'color-mix(in oklch,var(--green) 16%,transparent)' : 'color-mix(in oklch,var(--red) 16%,transparent)'
-  const chgArr  = chg24 >= 0 ? '▲' : '▼'
-  const fund    = ctx?.funding ?? 0
-  const fundClr = fund >= 0 ? 'var(--green)' : 'var(--red)'
-  const nft     = ctx?.nextFundingTime
-  const oi      = ctx?.oi ?? 0
-
-  // Hero price split: big integer part + smaller cents
-  const pxStr   = mark > 0 ? fmtPrice(mark) : '—'
-  const dotIdx  = pxStr.indexOf('.')
-  const pxInt   = dotIdx >= 0 ? pxStr.slice(0, dotIdx) : pxStr
-  const pxDec   = dotIdx >= 0 ? pxStr.slice(dotIdx) : ''
-
+/**
+ * The position cards on the phone's Trade screen: your position, margin and risk, performance.
+ * Their own function so the live refresh can redraw them. They were built once with the screen,
+ * so a position that had not loaded yet when the screen opened (a cold start, All Accounts
+ * still fanning out, a coin opened from the Watch strip) never appeared until the coin changed:
+ * "in mobile "trade" tab its missing the position card of the chosen asset". A trade opened or
+ * closed from the screen itself had the same problem the other way round.
+ */
+function _mobTdPosHtml(coin, display, mark) {
   // Current open position on this coin (if any) — in the combined view, the position held by
   // the account being traded from, not whichever wallet happens to hold this coin.
   const posEntry= _tradePositions().find(ap => ap.position?.coin === coin)
@@ -25943,6 +25920,51 @@ function _mobRenderTradeDetail(el) {
         ${perfRow('Net PnL', '<span style="color:' + netClr + '">' + (netPnl >= 0 ? '+' : '−') + '$' + _prv(fmtUSD(Math.abs(netPnl), 2)) + '</span>')}
       </div>`
   }
+  return posBlocks
+}
+
+function _mobRenderTradeDetail(el) {
+  el.style.overflow      = 'hidden'
+  el.style.padding       = '0'
+  el.style.display       = 'flex'
+  el.style.flexDirection = 'column'
+  el.style.minHeight     = '0'
+  // .mob-v-content is flex:1 0 auto (grows with content, page scrolls) — but this
+  // screen needs the sticky Long/Short bar pinned in view, so bound it to the
+  // viewport and let .mob-trade-scroll do the scrolling instead.
+  el.style.height        = '100vh'
+  el.style.height        = '100dvh'
+
+  // Clean up any running chart/ws from a previous render
+  _closeMobCandleWs()
+  destroyMobTradeChart()
+
+  const coin    = state.selectedCoin || 'BTC'
+  const display = _spotNameMap[coin] ?? _mktDisplay(coin) ?? coin.replace(/.*:/, '')
+  const coinFav = loadFavCoins().includes(coin)
+  const isSpot  = coin.startsWith('@') || !!_spotNameMap[coin]
+  const isHip3  = coin.includes(':')
+  const badge   = isSpot ? 'SPOT' : isHip3 ? 'HIP-3' : 'PERP'
+  const quote   = isSpot ? 'SPOT' : 'PERP'
+  const ctx     = _mktCtxMap[coin]
+  const mark    = _livePx(coin)
+  const chg24   = ctx?.change24 ?? 0
+  const chgAbs  = ctx?.change24Abs ?? 0
+  const chgClr  = chg24 >= 0 ? 'var(--green)' : 'var(--red)'
+  const chgBg   = chg24 >= 0 ? 'color-mix(in oklch,var(--green) 16%,transparent)' : 'color-mix(in oklch,var(--red) 16%,transparent)'
+  const chgArr  = chg24 >= 0 ? '▲' : '▼'
+  const fund    = ctx?.funding ?? 0
+  const fundClr = fund >= 0 ? 'var(--green)' : 'var(--red)'
+  const nft     = ctx?.nextFundingTime
+  const oi      = ctx?.oi ?? 0
+
+  // Hero price split: big integer part + smaller cents
+  const pxStr   = mark > 0 ? fmtPrice(mark) : '—'
+  const dotIdx  = pxStr.indexOf('.')
+  const pxInt   = dotIdx >= 0 ? pxStr.slice(0, dotIdx) : pxStr
+  const pxDec   = dotIdx >= 0 ? pxStr.slice(dotIdx) : ''
+
+  const posBlocks = _mobTdPosHtml(coin, display, mark)
 
   const aboutTxt = isSpot
     ? `${esc(display)} trades spot against USDC on Hyperliquid's fully on-chain order book. Spot balances settle directly into your account — no leverage or funding applies.`
@@ -26019,7 +26041,8 @@ function _mobRenderTradeDetail(el) {
         </div>
       </div>` : ''}
 
-      ${posBlocks}
+      <!-- display:contents, so the cards inside keep the column's gap; redrawn live -->
+      <div id="mobTdPos" style="display:contents">${posBlocks}</div>
 
       <!-- The Analysis tab's read of this market (src/tradebrief.js) -->
       <div id="mobTradeBrief"></div>
@@ -26174,7 +26197,35 @@ initTradeBrief({
     // After opening: both of those land on the Analysis segment, whatever was selected before.
     window.__pulseSetSeg?.('signals')
   },
+  // The suggestion at the top of the Signals card (src/tradesuggest.js): the hourly closes the
+  // card already loaded, and this market's last 14 days of funding.
+  suggestInputs: (c) => {
+    const closes = _sigCloses(c, '1h', 30 * 24 * 3600e3)
+    if (!closes || closes.length < 50) return null
+    return { closes, funding: _tsFunding(c) }
+  },
+  origName: (c) => hip3Original(c),
 })
+
+// Funding history for the suggestion: 14 days of hourly rates, read once an hour per market
+// through the metered client (fundingHistory is weight 20 plus one per 20 rows, ~37 here), and
+// never while rate limited. undefined while loading, null when the read failed, 'none' on spot.
+var _tsFund = new Map()
+function _tsFunding(c) {
+  if (c.startsWith('@') || _spotNameMap[c]) return 'none'
+  const k = hip3Original(c), hit = _tsFund.get(k)
+  const stale = !hit || (hit.v === null ? Date.now() - hit.at > 5 * 60e3 : Date.now() - hit.at > 3600e3)
+  if (stale && !hit?.busy && !_hlLimited()) {
+    _tsFund.set(k, { v: hit?.v, at: hit?.at ?? 0, busy: true })
+    infoClient.fundingHistory({ coin: k, startTime: Date.now() - 14 * 24 * 3600e3 })
+      .then(rows => {
+        const hist = (rows ?? []).map(r => parseFloat(r.fundingRate)).filter(Number.isFinite)
+        _tsFund.set(k, { v: hist.length ? { now: hist[hist.length - 1], hist } : null, at: Date.now(), busy: false })
+      })
+      .catch(() => _tsFund.set(k, { v: null, at: Date.now(), busy: false }))
+  }
+  return hit?.v
+}
 
 // Which trade chart is on screen — mobile detail view or the desktop Trade tab.
 function _chartTarget() {

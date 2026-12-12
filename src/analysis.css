@@ -231,3 +231,24 @@ html.has-bg-image .ana-view { background: var(--bg) !important; }
 .tf-pnl small { font-size: 10.5px; color: var(--muted); }
 .tf-more { align-self: stretch; font: inherit; font-size: 12px; font-weight: 700; color: var(--accent); background: rgba(255,255,255,.04); border: 1px solid var(--border); border-radius: 10px; padding: 8px; cursor: pointer; }
 .tf-more:hover { border-color: var(--accent); }
+
+/* The suggestion at the top of the Signals card (src/tradesuggest.js). */
+.ts { display: flex; flex-direction: column; gap: 8px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+.ts-h { font-size: 18px; font-weight: 800; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.ts-conf { font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 6px; background: var(--panel-2); color: var(--fg-2); }
+.ts-conf.c-high { color: var(--green); }
+.ts-conf.c-low { color: var(--muted); }
+.ts-bar { position: relative; height: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--red), var(--border2) 40%, var(--border2) 60%, var(--green)); }
+.ts-bar b { position: absolute; top: 50%; width: 12px; height: 12px; border-radius: 50%; background: #fff; border: 2px solid var(--panel); transform: translate(-50%, -50%); box-shadow: 0 1px 3px rgba(0,0,0,.5); }
+.ts-act { font-size: 13.5px; line-height: 1.45; font-weight: 600; color: var(--fg); padding: 8px 10px; border-radius: 9px; background: var(--panel-2); }
+.ts-risk { font-size: 12px; line-height: 1.4; color: var(--orange, #f59e0b); }
+.ts-why summary { font-size: 12px; font-weight: 700; color: var(--accent); cursor: pointer; list-style: none; }
+.ts-why summary::-webkit-details-marker { display: none; }
+.ts-why summary::after { content: " ▾"; }
+.ts-why[open] summary::after { content: " ▴"; }
+.ts-f { display: grid; grid-template-columns: 112px 1fr; gap: 8px; padding: 6px 0; border-top: 1px solid var(--border); }
+.ts-why .ts-f:first-of-type { margin-top: 6px; }
+.ts-f span { font-size: 12px; font-weight: 700; color: var(--fg-2); display: flex; align-items: baseline; gap: 5px; }
+.ts-f span i { font-style: normal; font-size: 9px; letter-spacing: -1px; min-width: 18px; color: var(--muted); }
+.ts-f small { font-size: 12px; line-height: 1.4; color: var(--fg-2); }
+.ts-f.unk small, .ts-f.unk span { color: var(--muted); }

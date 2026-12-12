@@ -1,0 +1,88 @@
+// The Trade tab's suggestion (src/tradesuggest.js) and the open interest it reads (src/oipulse.js).
+// "lets also update the signals card to be more relevant. i want for it to literally give me
+// suggestion. for that it may require new data".
+import fs from 'fs'
+import { rowsOf, addSample, change, flowOf, seriesFor, OI_KEEP_MS } from '../../src/oipulse.js'
+import { suggest, actionOf, pctile, rsi, suggestHtml } from '../../src/tradesuggest.js'
+
+let pass = 0, fail = 0
+const t = (n, c, x = '') => c ? (pass++, console.log('  PASS', n)) : (fail++, console.log('  FAIL', n, JSON.stringify(x)))
+const H = 3600e3
+
+console.log('-- open interest, sampled --')
+const pair = [{ universe: [{ name: 'BTC' }, { name: 'OLD', isDelisted: true }, { name: 'BAD' }] },
+  [{ openInterest: '100', markPx: '50000', funding: '0.00001' }, { openInterest: '5', markPx: '1' }, { openInterest: 'x', markPx: '1' }]]
+const rows = rowsOf(pair)
+t('a row per live market, delisted and unparseable ones skipped', rows.length === 1 && rows[0].coin === 'BTC', rows)
+let st = addSample(null, 0, [{ coin: 'BTC', oi: 100, px: 100, funding: 0 }])
+st = addSample(st, 5 * 60e3, [{ coin: 'BTC', oi: 101, px: 100, funding: 0 }])
+t('a second reading inside half an interval replaces the first', st.coins.BTC.length === 1 && st.coins.BTC[0][1] === 101, st.coins.BTC)
+for (let h = 1; h <= 80; h++) st = addSample(st, h * H, [{ coin: 'BTC', oi: 100 + h, px: 100 + h / 10, funding: 0 }])
+t('only three days are kept', st.coins.BTC[0][0] >= 80 * H - OI_KEEP_MS, st.coins.BTC[0])
+const c24 = change(st.coins.BTC, 24)
+t('a 24h change compares with the reading a day back', Math.abs(c24.oiPct - ((180 / 156 - 1) * 100)) < 1e-6, c24)
+t('no reading that old: unknown, not zero', change(st.coins.BTC.slice(-3), 24) === null)
+t('price up, OI up: new positions', flowOf({ oiPct: 3, pxPct: 2 }) === 'newLongs')
+t('price up, OI down: shorts covering', flowOf({ oiPct: -3, pxPct: 2 }) === 'covering')
+t('price down, OI up: new shorts', flowOf({ oiPct: 3, pxPct: -2 }) === 'newShorts')
+t('price down, OI down: longs giving up', flowOf({ oiPct: -3, pxPct: -2 }) === 'capitulation')
+t('small moves are quiet', flowOf({ oiPct: 0.2, pxPct: 0.1 }) === 'quiet')
+t('the endpoint thins to one reading per half hour or wider, newest kept', (() => { const s = seriesFor(st, 'BTC'); return s.at(-1) === st.coins.BTC.at(-1) })())
+t('a market never sampled is null, not empty', seriesFor(st, 'NOPE') === null)
+const op = fs.readFileSync('src/oipulse.js', 'utf8')
+t('OI is kept in the coin\'s units, so a rally alone does not read as OI up', /Base units change only when positions do/.test(op))
+
+console.log('-- the pieces --')
+t('percentile needs a day of readings', pctile([1, 2, 3], 2) === null)
+t('percentile of the lowest is 0', pctile(Array.from({ length: 30 }, (_, i) => i), 0) === 0)
+t('RSI of a steady climb is 100', rsi(Array.from({ length: 40 }, (_, i) => i + 1)) === 100)
+
+console.log('-- the suggestion --')
+// A steady rise with ordinary hourly noise (about 2% a day), so a normal day is not "extended".
+let lv = 0
+const climb = Array.from({ length: 400 }, (_, i) => 100 * Math.exp(lv += 0.001 + 0.006 * Math.sin(i * 2.1)))
+const fall = climb.map((_, i) => climb[climb.length - 1 - i])
+const fund = (now) => ({ now, hist: Array.from({ length: 300 }, (_, i) => (i % 10) * 1e-5) })
+const setup = { active: 'long', long: { entry: 99, stop: 97, t1: 106, rr: 3.5 }, short: { entry: 110, stop: 113, t1: 101, rr: 3 } }
+const up = suggest({ closes: climb, price: climb.at(-1), funding: fund(0), oi: { d24: { oiPct: 4, pxPct: 3 }, flow24: 'newLongs' }, oracle: { h24: { score: 70 } }, setup })
+t('trend, demand, a short crowd, the Oracle and support all agree: lean long', up.verdict === 'long', up)
+t('with high confidence', up.confidence === 'high', up.confidence)
+t('at support, the action is to open now at the long plan', up.action.kind === 'now' && up.action.plan === setup.long, up.action)
+const dn = suggest({ closes: fall, price: fall.at(-1), funding: fund(9e-5), oi: { d24: { oiPct: 4, pxPct: -3 }, flow24: 'newShorts' }, oracle: { h24: { score: -70 } }, setup: { ...setup, active: 'short' } })
+t('the mirror image leans short', dn.verdict === 'short', dn)
+const none = suggest({ closes: climb, price: climb.at(-1) })
+t('missing inputs are listed as unknown, not scored', none.factors.filter(f => !f.known).map(f => f.id).sort().join() === 'crowd,levels,oi,oracle', none.factors)
+t('with fewer than four inputs, it is less sure', none.confidence !== 'high')
+t('too few candles: no suggestion at all', suggest({ closes: [1, 2, 3] }) === null)
+t('funding loading, failed, and spot say different things',
+  new Set([undefined, null, 'none'].map(f => suggest({ closes: climb, funding: f }).factors.find(x => x.id === 'crowd').text)).size === 3)
+
+console.log('-- what to do --')
+t('holding the same side: hold', actionOf('long', setup, { side: 'long' }).kind === 'hold')
+t('signals against the position: say so', actionOf('short', setup, { side: 'long' }).kind === 'against')
+t('mixed while holding: keep it, do not add', actionOf('wait', setup, { side: 'long' }).kind === 'holdNoAdd')
+t('a hedge is not a side to advise on', actionOf('long', setup, { side: 'long', hedged: true }).kind === 'now')
+t('not at the level: wait for the pullback', actionOf('long', { ...setup, active: null }, null).kind === 'pullback')
+t('stretched: never "now", even at the level', actionOf('long', setup, null, true).kind === 'pullback')
+t('no plan on that side: says there is no level for a stop', actionOf('long', {}, null).kind === 'noLevel')
+const html = suggestHtml(up, { T: (en) => en, fmtPx: (x) => String(x), esc: (s) => String(s) })
+t('the card names the plan\'s numbers', html.includes('entry 99, stop 97, target 106 (R:R 3.5)'), html.slice(0, 300))
+t('and says it is not financial advice', /Not financial advice/.test(html))
+
+console.log('-- wiring --')
+const tb = fs.readFileSync('src/tradebrief.js', 'utf8')
+t('Signals is drawn above Analysis', tb.includes('el.innerHTML = signalsHtml(sig, sg) + analysisHtml()'))
+t('the suggestion opens the Signals card', /\$\{suggestHtml\(sg, \{ T, fmtPx, esc \}\)\}\s*<div class="tb-perf">/.test(tb))
+const main = fs.readFileSync('src/main.js', 'utf8')
+t('funding history goes through the metered client and waits out a rate limit', /if \(stale && !hit\?\.busy && !_hlLimited\(\)\) \{[\s\S]{0,200}infoClient\.fundingHistory/.test(main))
+const srv = fs.readFileSync('serve-prod.js', 'utf8')
+t('the server samples OI on a timer, one worker at a time', /function oipRefresh\(\)[\s\S]{0,800}OIP_LOCK/.test(srv) && /setInterval\(\(\) => \{ oipRefresh\(\) \}/.test(srv))
+t('and serves it with the Oracle\'s calls at /coin-pulse', /url === '\/coin-pulse'[\s\S]{0,900}callAt\(log, coin, h, now\)/.test(srv))
+
+console.log('-- the position cards on the phone\'s Trade screen --')
+// "in mobile "trade" tab its missing the position card of the chosen asset"
+t('built by their own function', /function _mobTdPosHtml\(coin, display, mark\)/.test(main))
+t('and redrawn by the live refresh when they change', /const html = _mobTdPosHtml\(coin, display, mark\)\s+if \(posEl\.__html !== html\)/.test(main))
+
+console.log(`\n${pass} passed, ${fail} failed`)
+process.exit(fail ? 1 : 0)
