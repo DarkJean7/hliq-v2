@@ -303,8 +303,8 @@ export const AGENTS_V2 = [
   },
   {
     id: 'bull2', v2: 'bull', name: 'Bull 2.0', color: '#65a30d', lev: 2, max: 3, every: HOUR, coolStop: 3 * DAY, uses: ['daily'],
-    blurb: ['Bull, fixed: long only, the coins beating BTC this week while above their 20-day average and in an uptrend (20-day over 50-day) — so it trades in any market. Checks hourly. Stop 2.5 ATR, then trailing 3 ATR off the high, and a winner is scaled out in thirds as it grows — the stop moves to break-even at the first step, so a trade that ran cannot go back to nothing. 2×.',
-            'Bull, corregido: revisa cada hora y toma ganancias por tramos, moviendo el stop a punto de equilibrio en el primero. Solo largo, las monedas que superan a BTC esta semana estando sobre su media de 20 días y en tendencia alcista (20 días sobre 50) — así opera en cualquier mercado. Stop 2,5 ATR, luego móvil a 3 ATR del máximo. 2×.'],
+    blurb: ['Bull, fixed: long only, the coins beating BTC this week while above their 20-day average and in an uptrend (20-day over 50-day) — so in a broad downtrend, when almost nothing is in its own uptrend, it waits in cash. Checks hourly. Stop 2.5 ATR, then trailing 3 ATR off the high, and a winner is scaled out in thirds as it grows — the stop moves to break-even at the first step, so a trade that ran cannot go back to nothing. 2×.',
+            'Bull, corregido: revisa cada hora y toma ganancias por tramos, moviendo el stop a punto de equilibrio en el primero. Solo largo, las monedas que superan a BTC esta semana estando sobre su media de 20 días y en tendencia alcista (20 días sobre 50) — así que en una caída general, cuando casi nada está en su propia tendencia alcista, espera en efectivo. Stop 2,5 ATR, luego móvil a 3 ATR del máximo. 2×.'],
     decide(ctx) {
       const uni = universeOf(ctx)
       if (!enough(ctx, uni)) return null
