@@ -200,6 +200,19 @@ html.has-bg-image .ana-view { background: var(--bg) !important; }
 .tb-plan span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tb-plan i { display: block; font-style: normal; font-size: 10px; color: var(--muted); font-family: var(--font-sans); }
 .tb-note { font-size: 10.5px; color: var(--muted); }
+
+/* "Place" on an Analysis plan and "Place this plan" on the Signals card. Both open the same
+   sheet, so they are the same control and read as one: an outline, never a filled accent —
+   a plan is a suggestion, and a button that looks like the ticket's own Buy invites a tap
+   that was not decided on. The Analysis one spans its 4-column plan grid. */
+.tb-plan .tb-exec { grid-column: 1 / -1; margin-top: 6px; }
+.tb-exec, .ts-exec {
+  font-family: var(--font-sans); font-size: 12.5px; font-weight: 800; cursor: pointer;
+  padding: 9px 12px; border-radius: 9px; width: 100%;
+  background: transparent; border: 1px solid var(--accent); color: var(--accent);
+}
+.ts-exec { margin-top: 2px; }
+.tb-exec:active, .ts-exec:active { background: color-mix(in srgb, var(--accent) 16%, transparent); }
 .tb-msg { font-size: 13px; color: var(--muted); }
 
 /* ...and the Signals card under it. */
@@ -239,6 +252,14 @@ html.has-bg-image .ana-view { background: var(--bg) !important; }
 .ts-conf.c-high { color: var(--green); }
 .ts-conf.c-low { color: var(--muted); }
 .ts-bar { position: relative; height: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--red), var(--border2) 40%, var(--border2) 60%, var(--green)); }
+/* Zero, so the dot has something to be read against: without it a score of +42 sits most of the
+   way along a green gradient and looks like the top of the scale. */
+.ts-bar .ts-mid { position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: var(--fg-2, var(--muted)); opacity: .5; }
+/* The score itself. It was only ever in a title attribute, which a touch screen cannot show. */
+.ts-score { margin-left: auto; font-size: 11px; font-weight: 700; font-family: var(--font-mono, monospace); color: var(--muted); }
+.ts-score.up { color: var(--green); }
+.ts-score.dn { color: var(--red); }
+.ts-h { display: flex; align-items: center; gap: 7px; }
 .ts-bar b { position: absolute; top: 50%; width: 12px; height: 12px; border-radius: 50%; background: #fff; border: 2px solid var(--panel); transform: translate(-50%, -50%); box-shadow: 0 1px 3px rgba(0,0,0,.5); }
 .ts-act { font-size: 13.5px; line-height: 1.45; font-weight: 600; color: var(--fg); padding: 8px 10px; border-radius: 9px; background: var(--panel-2); }
 .ts-risk { font-size: 12px; line-height: 1.4; color: var(--orange, #f59e0b); }

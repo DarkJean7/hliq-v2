@@ -75,10 +75,24 @@ const html = suggestHtml(up, { T: (en) => en, fmtPx: (x) => String(x), esc: (s) 
 t('the card names the plan\'s numbers', html.includes('entry 99, stop 97, target 106 (R:R 3.5)'), html.slice(0, 300))
 t('and says it is not financial advice', /Not financial advice/.test(html))
 
+console.log('-- the bar carries a scale, so it cannot be read as confidence --')
+const bar = (score, confidence) => suggestHtml({ verdict: score > 0 ? 'long' : 'short', score, confidence,
+  factors: [], risks: [], inds: [], action: { kind: 'wait' } }, { T: (en) => en, fmtPx: (x) => String(x), esc: (s) => String(s) })
+const dot = (h) => parseFloat(h.match(/class="ts-bar"[\s\S]*?left:([\d.]+)%/)?.[1])
+t('the score is printed beside the chip, signed', /<span class="ts-score [^"]*">\+42<\/span>/.test(bar(42, 'medium')), bar(42, 'medium').slice(0, 300))
+t('a negative one too, without a plus', /<span class="ts-score [^"]*">-42<\/span>/.test(bar(-42, 'medium')))
+t('the bar has a zero mark, so a dot past the middle is not "nearly full"', /<div class="ts-bar"[^>]*><i class="ts-mid"><\/i>/.test(bar(42, 'medium')))
+// This is the reported case: +42 is 71% along, and the chip says medium. Both are correct, and
+// with the number and the zero tick on screen they can no longer be confused for each other.
+t('+42 sits at 71% of the bar and still reads medium', dot(bar(42, 'medium')) === 71 && /c-medium/.test(bar(42, 'medium')), dot(bar(42, 'medium')))
+t('zero sits on the mark', dot(bar(0, 'low')) === 50, dot(bar(0, 'low')))
+t('and the extremes reach the ends', dot(bar(100, 'high')) === 100 && dot(bar(-100, 'high')) === 0)
+
 console.log('-- wiring --')
 const tb = fs.readFileSync('src/tradebrief.js', 'utf8')
 t('Signals is drawn above Analysis', tb.includes('el.innerHTML = signalsHtml(sig, sg) + analysisHtml()'))
-t('the suggestion opens the Signals card', /\$\{suggestHtml\(sg, \{ T, fmtPx, esc \}\)\}\s*<div class="tb-perf">/.test(tb))
+t('the suggestion opens the Signals card', /suggestHtml\(sg, \{[^}]*\}\)\}\s*<div class="tb-perf">/.test(tb))
+t('and is told whether a plan can be placed', /suggestHtml\(sg, \{[^}]*exec: !!ctx\.exec[^}]*\}\)/.test(tb))
 const main = fs.readFileSync('src/main.js', 'utf8')
 t('funding history goes through the metered client and waits out a rate limit', /if \(stale && !hit\?\.busy && !_hlLimited\(\)\) \{[\s\S]{0,200}infoClient\.fundingHistory/.test(main))
 const srv = fs.readFileSync('serve-prod.js', 'utf8')

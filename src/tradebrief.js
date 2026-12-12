@@ -61,6 +61,9 @@ let ctx = { T: (en) => en, limited: () => false, price: () => null, position: ()
 let coin = null, ac = null, loadT = null, timer = null, paintedAt = 0, paintedState = null, paintedSig = ''
 // My trades: folded to three until asked for ten. Kept across markets -- a preference, not a market's.
 let tradesOpen = false, paintedFills = '', paintedSug = ''
+// The plans as last drawn, so the button can hand back the one it belongs to rather than
+// re-deriving it from an attribute. Replaced on every paint: a stale plan is a stale price.
+let execPlans = { long: null, short: null, sug: null }
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 const T = (en, es) => ctx.T(en, es)
@@ -117,12 +120,16 @@ function cardHtml(c, r, pos) {
   const plan = (pl, side) => {
     if (!pl) return ''
     const isLong = side === 'long'
+    execPlans[side] = { plan: pl, side, kind: 'pullback', coin: c, source: 'analysis' }
+    const btn = ctx.exec && pl.entry > 0 && pl.stop > 0
+      ? `<button type="button" class="tb-exec" data-tb-exec="${side}">${T('Place', 'Colocar')}</button>` : ''
     return `<div class="tb-plan">
       <b class="${isLong ? 'up' : 'dn'}">${isLong ? T('Long plan', 'Plan largo') : T('Short plan', 'Plan corto')}${s.active === side ? ` <em>${T('price is here', 'el precio está aquí')}</em>` : ''}</b>
       <span><i>${T('Entry', 'Entrada')}</i>${fmtPx(pl.entry)}</span>
       <span><i>Stop</i>${fmtPx(pl.stop)}</span>
       <span><i>${T('Target', 'Objetivo')}</i>${pl.t1 == null ? '—' : fmtPx(pl.t1)}</span>
       <span><i>R:R</i>${pl.rr == null ? '—' : pl.rr.toFixed(1)}</span>
+      ${btn}
     </div>`
   }
   // Holding one side, that side's plan is the one that says anything about the position.
@@ -192,7 +199,13 @@ function signalsHtml(sig, sg) {
   const cells = (row) => (row ?? []).map(([label, v]) => `<div class="tb-perf-c"><span>${esc(label)}</span><b class="${v == null ? '' : v >= 0 ? 'up' : 'dn'}">${v == null ? '—' : (v >= 0 ? '+' : '') + v.toFixed(2) + '%'}</b></div>`).join('')
   const inds = sig.inds.map(i => `<div class="tb-ind"><span>${esc(i.label)}</span><b class="${i.tone === 'pos' ? 'up' : i.tone === 'neg' ? 'dn' : i.tone === 'warn' ? 'warn' : ''}">${esc(i.head)}</b></div>`).join('')
   return `<div class="tb-card">${head}
-    ${suggestHtml(sg, { T, fmtPx, esc })}
+    ${(() => {
+      // Stash the signals plan for the button, the same way each Analysis plan does above.
+      const a = sg?.action
+      execPlans.sug = a?.plan && (a.side === 'long' || a.side === 'short')
+        ? { plan: a.plan, side: a.side, kind: a.kind, coin, source: 'signals' } : null
+      return ''
+    })()}${suggestHtml(sg, { T, fmtPx, esc, exec: !!ctx.exec })}
     <div class="tb-perf">${cells(sig.perf)}${cells(sig.perfLong)}</div>
     ${inds ? `<div class="tb-inds">${inds}</div><div class="tb-note">${T('Indicators over the last 30 days of hourly candles. They describe, they do not predict.', 'Indicadores sobre los últimos 30 días de velas horarias. Describen, no predicen.')}</div>` : ''}
   </div>`
@@ -284,6 +297,12 @@ function wire(el) {
     else if (e.target.closest('[data-tb-markets]')) ctx.openMarkets?.(coin)
     else if (e.target.closest('[data-tb-fills-more]')) { tradesOpen = !tradesOpen; paint() }
     else if (e.target.closest('[data-tb-trades]')) ctx.openTrades?.(coin)
+    else {
+      const x = e.target.closest('[data-tb-exec]')
+      // The plan object itself, not numbers re-read from the DOM: what is placed has to be what
+      // was drawn, and a price formatted for display has already lost digits.
+      if (x) { const req = execPlans[x.dataset.tbExec]; if (req) ctx.exec?.({ ...req, coin: req.coin ?? coin }) }
+    }
   })
 }
 

@@ -234,6 +234,7 @@ import {
   paperAcctBot, setPaperReadOnly, setPaperRemote, setPaperVisit, paperVisiting, PAPER_VISIT,
 } from './paper.js'
 import { initLbChart, lbChartSlot, lbChartRepaint } from './lbchart.js'
+import { planTicket, ticketRows, DEFAULT_RISK_PCT, MAX_RISK_PCT } from './planexec.js'
 import { startPaperSync, hasPaper } from './papersync.js'
 import { createPaperBots } from './paperbots.js'
 import { renderAnalysis, analysisShow } from './analysis.js'
@@ -11137,6 +11138,234 @@ function _appPrompt({ title, body = '', placeholder = '', value = '', confirmTex
     input.addEventListener('input', () => { errEl.textContent = '' })
     setTimeout(() => input.focus(), 60)
   })
+}
+
+/**
+ * How much of the account one plan may risk. Module state so it carries between plans in a
+ * session, and localStorage so it carries between them — it is a preference, not per-account
+ * data, so a plain key is right here (a per-account key would need the address; see agentkeys).
+ */
+let _planRiskPct = (() => {
+  const v = parseFloat(localStorage.getItem('hliq_plan_risk_pct') ?? '')
+  return Number.isFinite(v) && v > 0 && v <= MAX_RISK_PCT ? v : DEFAULT_RISK_PCT
+})()
+
+/**
+ * The equity a plan is sized against, for the account that would actually place it.
+ *
+ * `null` means NOT LOADED, which planTicket refuses — it never means zero. Sizing off a zero
+ * read would ask for a position of nothing; sizing off the combined view's summed total would
+ * risk the whole group's 1% on whichever single wallet signs.
+ */
+function _planExecEquity(paper) {
+  if (paper) { const v = paperEquity(); return Number.isFinite(v) && v > 0 ? v : null }
+  // The combined view's state.addr is `__all_accounts__`, which is not an account. The
+  // account that signs is the one the trade panel is pointed at, so read that one's row.
+  if (state.isAllAccounts) {
+    const addr = window.__getTradeAcct()
+    if (!addr) return null
+    const r = _allAcctLastResults.find(x => x.addr && x.addr.toLowerCase() === addr.toLowerCase())
+    const v = r ? parseFloat(r.accountValue ?? NaN) : NaN
+    return Number.isFinite(v) ? v : null
+  }
+  const v = parseFloat(state.perpState?.marginSummary?.accountValue ?? NaN)
+  return Number.isFinite(v) ? v : null
+}
+
+/** Free margin on the account that would place it — same split as the equity above. */
+function _planExecAvail(paper) {
+  if (paper) { const v = paperWithdrawable(); return Number.isFinite(v) ? v : null }
+  return _availKnown()
+}
+
+/**
+ * The confirm sheet behind "Place this plan" on a Signals card or an Analysis plan.
+ *
+ * A plan is entry / stop / target and nothing else — it carries no SIZE, so something has to
+ * decide one. planTicket() decides it by RISK: the size is whatever makes a stop-out cost
+ * `riskPct` of the account, so a wide stop gets a small position, a tight stop a bigger one,
+ * and the R:R printed on the card is the R:R actually taken. That arithmetic lives in
+ * src/planexec.js, which cannot see `state` — so a plan can never be sized against the
+ * combined view's sentinel address.
+ *
+ * Paper or live is CHOSEN here, before the ticket is drawn, because the two size differently:
+ * 1% of a $5,000 wallet is five times 1% of a $1,000 paper account. The rows always describe
+ * the account the button will place on. Paper is the default, so a live order is never the
+ * press you did not mean to make.
+ *
+ * Resolves to { ticket, paper } or null.
+ */
+async function _planExecSheet({ coin, side, kind = 'now', plan, source = 'analysis' }) {
+  const T = (en, es) => _T(en, es ?? en)
+  const px = (n) => fmtPrice(n)
+  // In paper mode a "live" order is simulated by the global anyway, so there is no choice to
+  // offer and pretending otherwise would be a lie about what the button does.
+  const forced = isPaper()
+  let paper = true
+  let riskPct = _planRiskPct
+
+  const mark = (() => { const p = _livePx(coin); return p > 0 ? p : null })()
+  const build = () => planTicket({
+    plan, side, coin, mark, kind, riskPct,
+    equity:     _planExecEquity(paper),
+    available:  _planExecAvail(paper),
+    szDecimals: state.assetMap?.[coin]?.szDecimals ?? 4,
+    leverage:   _effLeverage(coin),
+  })
+
+  return new Promise(resolve => {
+    const ov = document.createElement('div')
+    ov.style.cssText = 'position:fixed;inset:0;z-index:100080;background:rgba(0,0,0,.6);display:flex;flex-direction:column;justify-content:flex-end'
+    const done = v => { ov.remove(); resolve(v) }
+    ov.onclick = e => { if (e.target === ov) done(null) }
+
+    const sideTxt = side === 'long' ? T('Long', 'Largo') : T('Short', 'Corto')
+    const srcTxt  = source === 'signals' ? T('Signals', 'Señales') : T('Analysis', 'Análisis')
+    const kindTxt = kind === 'now' ? T('at the market', 'a mercado') : T('limit at the entry', 'límite en la entrada')
+    const chip = (on) => `flex:1;border:1px solid ${on ? 'var(--accent)' : 'var(--border2,#2a2e39)'};border-radius:10px;padding:9px 6px;font-size:13px;font-weight:800;cursor:pointer;background:${on ? 'color-mix(in srgb, var(--accent) 18%, transparent)' : 'transparent'};color:${on ? 'var(--accent)' : 'var(--fg-3,#8b90a0)'}`
+
+    ov.innerHTML = `<div style="background:var(--panel-2-o,var(--panel-2,#1a1d24));border:1px solid var(--border2,#2a2e39);border-radius:20px 20px 0 0;padding:18px 18px calc(18px + env(safe-area-inset-bottom));max-height:88vh;overflow:auto">
+      <div style="width:38px;height:4px;border-radius:2px;background:var(--border2,#2a2e39);margin:-8px auto 16px"></div>
+      <div style="font-size:18px;font-weight:800;margin-bottom:3px">${esc(sideTxt)} ${esc(coin)} · ${esc(kindTxt)}</div>
+      <div style="font-size:12.5px;color:var(--fg-3,#8b90a0);margin-bottom:14px">${esc(T('From the', 'Del'))} ${esc(srcTxt)} ${esc(T('plan', 'plan'))}</div>
+      ${forced ? '' : `<div id="_peSeg" style="display:flex;gap:8px;margin-bottom:13px">
+        <button id="_peSegP" data-pe-mode="paper" style="${chip(true)}">${esc(T('Paper', 'Papel'))}</button>
+        <button id="_peSegL" data-pe-mode="live" style="${chip(false)}">${esc(T('Live', 'Real'))}</button>
+      </div>`}
+      <div style="display:flex;align-items:center;gap:9px;margin-bottom:13px">
+        <span style="font-size:13px;font-weight:700;color:var(--fg-2,#c9cdd6)">${esc(T('Risk', 'Riesgo'))}</span>
+        <input id="_peR" type="number" inputmode="decimal" step="0.25" min="0.05" max="${MAX_RISK_PCT}" value="${riskPct}"
+          style="width:76px;box-sizing:border-box;padding:9px 10px;border-radius:10px;border:1px solid var(--border2,#2a2e39);background:var(--panel,#13161c);color:var(--fg,#e8eaf0);font-size:14px;font-weight:700;text-align:right">
+        <span style="font-size:13px;color:var(--fg-3,#8b90a0)">${esc(T('% of the account per plan', '% de la cuenta por plan'))}</span>
+      </div>
+      <div id="_peRows" style="margin-bottom:12px"></div>
+      <div id="_peWarn" style="margin-bottom:12px"></div>
+      <button id="_peGo" style="border:none;border-radius:12px;padding:14px;font-size:15px;font-weight:800;cursor:pointer;width:100%"></button>
+      <button id="_peNo" style="border:none;border-radius:12px;padding:12px;font-size:14px;font-weight:700;cursor:pointer;width:100%;background:transparent;color:var(--fg-3,#8b90a0);margin-top:7px">${esc(T('Cancel', 'Cancelar'))}</button>
+    </div>`
+    document.body.appendChild(ov)
+
+    const rowsEl = ov.querySelector('#_peRows')
+    const warnEl = ov.querySelector('#_peWarn')
+    const goB    = ov.querySelector('#_peGo')
+    const segP   = ov.querySelector('#_peSegP')
+    const segL   = ov.querySelector('#_peSegL')
+    let ticket = null
+
+    // A limit entry has no position yet, and the paper tick DELETES a reduce-only order while
+    // none exists (paper.js: "drop protective orders whose position is gone" — it cannot tell
+    // "gone" from "not yet"). The stop would vanish within fifteen seconds. Said before the
+    // press, not after it.
+    const paperLimitNote = () => paper && kind !== 'now'
+      ? T('On paper the stop and target can only be set once the entry fills.',
+          'En papel el stop y el objetivo solo pueden ponerse cuando la entrada se ejecute.')
+      : ''
+
+    const draw = () => {
+      if (segP) { segP.style.cssText = chip(paper); segL.style.cssText = chip(!paper) }
+      goB.textContent = paper ? T('Run on paper', 'Probar en papel') : T('Place live', 'Enviar real')
+      goB.style.background = paper ? 'var(--panel,#13161c)' : 'var(--accent)'
+      goB.style.color      = paper ? 'var(--fg,#e8eaf0)'     : '#000'
+      goB.style.border     = paper ? '1px solid var(--border2,#2a2e39)' : 'none'
+
+      const r = build()
+      ticket = r.ok ? r.ticket : null
+      if (!r.ok) {
+        rowsEl.innerHTML = `<div style="font-size:13.5px;line-height:1.5;color:var(--red,#ff4d6d);padding:10px 0">${esc(r.error)}</div>`
+        warnEl.innerHTML = ''
+        goB.disabled = true
+        goB.style.opacity = '.45'
+        return
+      }
+      goB.disabled = false
+      goB.style.opacity = '1'
+      rowsEl.innerHTML = ticketRows(ticket, { T, fmtPx: px }).map(([k, v, tone]) => {
+        const col = tone === 'up' ? 'var(--green,#26de81)' : tone === 'dn' ? 'var(--red,#ff4d6d)' : 'var(--fg,#e8eaf0)'
+        return `<div style="display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid var(--border,#20242e)">
+          <span style="font-size:12.5px;color:var(--fg-3,#8b90a0)">${esc(k)}</span>
+          <span style="font-size:13px;font-weight:700;color:${col};text-align:right">${esc(v)}</span></div>`
+      }).join('')
+      const ws = [...(ticket.warnings ?? [])]
+      const pn = paperLimitNote(); if (pn) ws.push(pn)
+      warnEl.innerHTML = ws.map(w =>
+        `<div style="font-size:12.5px;line-height:1.5;color:var(--yellow,#f7b731);margin-top:7px">⚠ ${esc(w)}</div>`).join('')
+    }
+    draw()
+
+    const rIn = ov.querySelector('#_peR')
+    rIn.addEventListener('input', () => {
+      const v = parseFloat(rIn.value)
+      // An empty or junk box keeps the last good number rather than refusing the whole sheet.
+      if (Number.isFinite(v) && v > 0 && v <= MAX_RISK_PCT) {
+        riskPct = v; _planRiskPct = v
+        try { localStorage.setItem('hliq_plan_risk_pct', String(v)) } catch {}
+      }
+      draw()
+    })
+    if (segP) {
+      segP.onclick = () => { paper = true;  draw() }
+      segL.onclick = () => { paper = false; draw() }
+    }
+    ov.querySelector('#_peNo').onclick = () => done(null)
+    goB.onclick = () => { if (ticket) done({ ticket, paper }) }
+  })
+}
+
+/**
+ * Place a ticket the sheet returned: the entry, then the stop, then the target.
+ *
+ * The stop is the part that matters. A filled entry with no stop is an unprotected position,
+ * so a stop that fails to place is reported as a FAILURE of the whole run even though the
+ * entry went on — the target failing is a nicety by comparison.
+ */
+async function _planExecPlace(ticket, paper) {
+  const { coin, isBuy, sz } = ticket
+  const acct = window.__getTradeAcct()
+  const lev  = ticket.leverage ?? _effLeverage(coin)
+  const iso  = state.isIsolated
+  const mk   = parseFloat(state.allMids[coin] ?? 0)
+
+  // The paper engine prices every fill from marks it has been FED, and the app only feeds them
+  // while it is in paper mode. A dry run from a real account therefore arrives with none, and
+  // paperOrder refuses for want of a mark on the very coin being placed — "No live price for
+  // ETH". Seed them from the live mids, which is what _lbPaperSyncAll already does for the same
+  // reason when it syncs paper accounts from a real one.
+  if (paper && state.allMids && Object.keys(state.allMids).length) setPaperMarks(state.allMids)
+
+  let entry
+  if (ticket.orderType === 'market') {
+    if (!(mk > 0)) throw new Error('No mark price for ' + coin + '.')
+    entry = await placeMarketOrder({ coin, isBuy, sz, markPrice: mk, leverage: lev, isIsolated: iso, acct, paper })
+  } else {
+    entry = await placeLimitOrder({ coin, isBuy, sz, limitPx: ticket.entry, leverage: lev, isIsolated: iso, acct, paper })
+  }
+  // An error status is a REJECTED order, and placeOrdersRaw returns it rather than throwing.
+  // Unread, a rejection would be reported as placed and then have a stop hung on a position
+  // that does not exist.
+  const er = parseOrderResult(entry)
+  if (!er.ok) throw new Error(er.errors.join(', '))
+
+  // Protective orders sit on the other side and only ever reduce.
+  const prot = []
+  // On paper a limit entry's protection would be swept by the next tick (see the sheet's
+  // note), so it is not placed at all rather than placed and silently removed.
+  const canProtect = !(paper && ticket.orderType === 'limit')
+  let stopFailed = null
+  if (canProtect) {
+    try {
+      const r = parseOrderResult(await placeTriggerOrder({ coin, isBuy: !isBuy, sz, triggerPx: ticket.stop, tpsl: 'sl', acct, paper }))
+      if (!r.ok) throw new Error(r.errors.join(', '))
+      prot.push('stop ' + fmtPrice(ticket.stop))
+    } catch (e) { stopFailed = e?.message ?? String(e) }
+    if (ticket.target) {
+      try {
+        const r = parseOrderResult(await placeTriggerOrder({ coin, isBuy: !isBuy, sz, triggerPx: ticket.target, tpsl: 'tp', acct, paper }))
+        if (!r.ok) throw new Error(r.errors.join(', '))
+        prot.push('target ' + fmtPrice(ticket.target))
+      } catch (e) { prot.push('target failed') }
+    }
+  }
+  return { stopFailed, prot, protSkipped: !canProtect }
 }
 window.__appPrompt = _appPrompt
 
@@ -26129,6 +26358,54 @@ initTradeBrief({
     return { side, hedged, liq: liqs.length ? (side === 'long' ? Math.max(...liqs) : Math.min(...liqs)) : 0 }
   },
   prv: (x) => _privacyMode ? String(x).replace(/\d[\d,.]*/g, '•••') : x,
+  // "Place this plan" on a Signals card or an Analysis plan. The sheet works out the size from
+  // the plan's stop and the account that will place it; everything a live order answers to is
+  // re-applied here, because a plan is not a way around any of those gates.
+  exec: async (req) => {
+    if (!req?.plan || !req?.coin) return
+    const res = await _planExecSheet(req)
+    if (!res) return
+    const { ticket, paper } = res
+    const tErr = (en, es) => _paperToast(_T(en, es), 'error')
+
+    if (!paper) {
+      if (!window.__canTradeUI()) {
+        if (state.isAllAccounts) { tErr('No agent key for the selected account.', 'Sin clave de agente para la cuenta seleccionada.'); return }
+        window.__quickConnectAgent(); return
+      }
+      if (!isBuilderFeeEnabled()) {
+        tErr('Builder fee not approved — reconnect your main wallet to enable trading.',
+             'Comisión del builder no aprobada — reconecta tu wallet principal para operar.'); return
+      }
+      if (riskMgmtEnabled && isPaused()) {
+        const r = getRiskState()
+        _paperToast('⛔ ' + _T('Trading paused — ', 'Operativa en pausa — ') + (r.pauseReason ?? _T('risk limit hit', 'límite de riesgo alcanzado')), 'error')
+        return
+      }
+      if (newsPaused) { tErr('News pause active — clear the alert in Strategies → News Pause.', 'Pausa por noticias activa — revísala en Estrategias → Pausa por noticias.'); return }
+      if (!(await _riskAckGate())) return
+    }
+
+    try {
+      const { stopFailed, prot, protSkipped } = await _planExecPlace(ticket, paper)
+      const where = paper ? _T('on paper', 'en papel') : _T('live', 'real')
+      const head  = `${ticket.side === 'long' ? 'Long' : 'Short'} ${ticket.sz} ${ticket.coin} ${where}`
+      if (stopFailed) {
+        // The entry is on and the stop is not. That is an unprotected position, so it reads as
+        // a failure however well the entry itself went.
+        _paperToast(`⚠ ${head} — ` + _T('STOP DID NOT PLACE', 'EL STOP NO SE COLOCÓ') + `: ${stopFailed}`, 'error')
+      } else {
+        const tail = protSkipped
+          ? ' — ' + _T('set the stop once it fills', 'pon el stop cuando se ejecute')
+          : (prot.length ? ' · ' + prot.join(' · ') : '')
+        _paperToast(`✓ ${head}${tail}`)
+      }
+      if (paper) paperTick()
+      else window.__refreshAfterAction?.(1500, window.__getTradeAcct?.() ?? null)
+    } catch (e) {
+      _paperToast('✗ ' + (e?.message ?? String(e)), 'error')
+    }
+  },
   open: (c) => {
     analysisShow(c)
     if (_isMobView()) window.__mobMoreTab('analysis')

@@ -458,6 +458,7 @@ async function placeOrdersRaw({
   isIsolated    = false,
   skipLevUpdate = false,
   acct          = null,
+  paper         = false,   // force simulation; can only turn paper ON, never off
 }) {
   if (!orders?.length) throw new Error('No orders to place')
   // Leverage is a property of the position, not of one order: it is set when anything in
@@ -467,7 +468,9 @@ async function placeOrdersRaw({
   // PAPER MODE — every order path in the app funnels through here, so this one
   // guard is what makes it impossible to sign a real order while simulating.
   // It sits above _client() on purpose: no agent key is resolved or read.
-  if (isPaper()) {
+  // `paper` only ever ORs in: a caller can force simulation, never force a real
+  // signature while the app is in paper mode.
+  if (paper || isPaper()) {
     const { szDecimals: _sd, isOutcome: _io, isSpot: _is } = await getAssetInfo(coin)
     // The real path sets leverage in a separate call before ordering; mirror that
     // so the simulated fill uses the leverage the user actually picked.
@@ -550,11 +553,12 @@ async function placeOrderRaw({
   isIsolated    = false,
   skipLevUpdate = false,
   acct          = null,
+  paper         = false,
 }) {
   return placeOrdersRaw({
     coin,
     orders: [{ isBuy, sz, limitPx, orderType, reduceOnly }],
-    leverage, isIsolated, skipLevUpdate, acct,
+    leverage, isIsolated, skipLevUpdate, acct, paper,
   })
 }
 
@@ -562,7 +566,7 @@ async function placeOrderRaw({
  * Market order — aggressive IOC limit with 3% slippage (wide enough to fill on any
  * liquid market; the IOC never rests, so unfilled remainder is simply cancelled).
  */
-export async function placeMarketOrder({ coin, isBuy, sz, markPrice, leverage, isIsolated, reduceOnly = false, acct = null }) {
+export async function placeMarketOrder({ coin, isBuy, sz, markPrice, leverage, isIsolated, reduceOnly = false, acct = null, paper = false }) {
   const slippage = 0.03   // 3% — wide enough to ensure IOC fills on any liquid market
   const limitPx  = isBuy
     ? markPrice * (1 + slippage)
@@ -577,6 +581,7 @@ export async function placeMarketOrder({ coin, isBuy, sz, markPrice, leverage, i
     leverage,
     isIsolated,
     acct,
+    paper,
   })
 }
 
@@ -601,7 +606,7 @@ export async function placeOutcomeOrder({ coin, isBuy, sz, limitPx, market = fal
  * Limit order. GTC by default; `tif` takes 'Ioc' (take what is there, cancel the rest) or
  * 'Alo' (post only — the exchange REJECTS it rather than letting it fill on arrival).
  */
-export async function placeLimitOrder({ coin, isBuy, sz, limitPx, leverage, isIsolated, tif = 'Gtc', reduceOnly = false, acct = null }) {
+export async function placeLimitOrder({ coin, isBuy, sz, limitPx, leverage, isIsolated, tif = 'Gtc', reduceOnly = false, acct = null, paper = false }) {
   return placeOrderRaw({
     coin, isBuy, sz, limitPx,
     orderType:  { limit: { tif } },
@@ -609,6 +614,7 @@ export async function placeLimitOrder({ coin, isBuy, sz, limitPx, leverage, isIs
     leverage,
     isIsolated,
     acct,
+    paper,
   })
 }
 
@@ -782,7 +788,7 @@ export async function adjustIsolatedMargin({ coin, isLong, usdAmount, isAdd, acc
 /**
  * TP / SL trigger order
  */
-export async function placeTriggerOrder({ coin, isBuy, sz, triggerPx, tpsl, acct = null }) {
+export async function placeTriggerOrder({ coin, isBuy, sz, triggerPx, tpsl, acct = null, paper = false }) {
   const slippage = 0.01
   const limitPx  = isBuy
     ? triggerPx * (1 + slippage)
@@ -803,6 +809,7 @@ export async function placeTriggerOrder({ coin, isBuy, sz, triggerPx, tpsl, acct
     leverage:   1,
     isIsolated: false,
     acct,
+    paper,
   })
 }
 

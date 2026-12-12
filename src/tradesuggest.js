@@ -198,7 +198,7 @@ export function actionOf(verdict, st, pos, extended, px) {
 }
 
 /** The card's top section. `fmtPx` formats a price; `prv` masks numbers in privacy mode. */
-export function suggestHtml(sg, { T, fmtPx, esc }) {
+export function suggestHtml(sg, { T, fmtPx, esc, exec = false }) {
   if (!sg) return ''
   const side = (s) => s === 'long' ? T('long', 'largo') : T('short', 'corto')
   const head = { long: T('Lean long', 'Inclinación: largo'), short: T('Lean short', 'Inclinación: corto'), wait: T('Wait', 'Esperar') }[sg.verdict]
@@ -221,11 +221,29 @@ export function suggestHtml(sg, { T, fmtPx, esc }) {
   const NAME = { trend: T('Trend', 'Tendencia'), momentum: T('Momentum', 'Impulso'), crowd: T('Crowding', 'Saturación'), oi: T('Open interest', 'Interés abierto'), oracle: T('Oracle', 'Oráculo'), levels: T('Levels', 'Niveles') }
   const dot = (x) => !x.known ? '<i class="ts-q">·</i>' : x.score > 0 ? `<i class="up">${'▲'.repeat(x.score)}</i>` : x.score < 0 ? `<i class="dn">${'▼'.repeat(-x.score)}</i>` : '<i>•</i>'
   const rows = sg.factors.map(x => `<div class="ts-f${x.known ? '' : ' unk'}"><span>${dot(x)}${esc(NAME[x.id])}</span><small>${esc(x.text)}</small></div>`).join('')
+  // The bar plots the SCORE (-100..+100, where it leans), the chip states the CONFIDENCE. They
+  // are not the same number: confidence starts from |score| and is then downgraded when fewer
+  // than four factors are known, or when the move is already stretched. So a score of +42 sits
+  // 71% along a red-to-green bar and reads as "nearly maxed" beside the word "medium" — "the bar
+  // display does not match the medium output because it looks almost full".
+  //
+  // Neither number was wrong; the bar was unreadable. There was no mark for zero to judge the
+  // dot against, and the score itself only existed in a title attribute, which a phone never
+  // shows. Both are on screen now.
+  // The button only appears where the plan is an ENTRY. 'hold' and 'against' are about a
+  // position that already exists, and 'wait'/'noLevel' have no entry and no stop to size from.
+  const ENTRY_KINDS = new Set(['now', 'pullback', 'atStretched'])
+  const canExec = exec && pl && pl.entry > 0 && pl.stop > 0 && (a.side === 'long' || a.side === 'short') && ENTRY_KINDS.has(a.kind)
+  const execBtn = canExec
+    ? `<button type="button" class="ts-exec" data-tb-exec="sug">${esc(T('Place this plan', 'Colocar este plan'))} \u2192</button>`
+    : ''
   const pos = (sg.score + 100) / 2
+  const sign = sg.score > 0 ? '+' : ''
   return `<div class="ts">
-    <div class="ts-h ${tone}">${esc(head)} <span class="ts-conf c-${sg.confidence}">${esc(conf)}</span></div>
-    <div class="ts-bar" title="${sg.score > 0 ? '+' : ''}${sg.score}"><b style="left:${pos.toFixed(1)}%"></b></div>
+    <div class="ts-h ${tone}">${esc(head)} <span class="ts-conf c-${sg.confidence}">${esc(conf)}</span><span class="ts-score ${tone}">${sign}${sg.score}</span></div>
+    <div class="ts-bar" title="${T('score', 'puntuación')} ${sign}${sg.score}"><i class="ts-mid"></i><b style="left:${pos.toFixed(1)}%"></b></div>
     <div class="ts-act">${esc(act)}</div>
+    ${execBtn}
     ${sg.risks.map(r => `<div class="ts-risk">⚠ ${esc(r)}</div>`).join('')}
     <details class="ts-why"><summary>${T('Why', 'Por qué')}</summary>${rows}</details>
     <div class="tb-note">${T('A suggestion from trend, momentum, funding, open interest, the Oracle and the levels. Not financial advice: check it against your own read.', 'Una sugerencia a partir de tendencia, impulso, funding, interés abierto, el Oráculo y los niveles. No es consejo financiero: contrástala con tu propia lectura.')}</div>
