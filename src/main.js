@@ -11195,6 +11195,28 @@ function _planExecAvail(paper) {
  *
  * Resolves to { ticket, paper } or null.
  */
+// Where the plan's position would be liquidated. Live goes through the same estimate as the
+// order ticket (_crossLiqEstimate: HL's model, the existing position on this coin included);
+// isolated is backed by its own margin only. Paper has no cross book to read, so it is backed by
+// the paper equity — the same shape, an estimate either way. Null when it cannot tell.
+function _planLiq(coin, side, sz, entry, paper) {
+  const signed = side === 'long' ? sz : -sz
+  const mmr = _mmrOf(coin)
+  const fresh = (backing) => {
+    if (!(backing > 0)) return null
+    const n = sz * entry
+    const p = signed > 0 ? (n - backing) / (sz * (1 - mmr)) : (n + backing) / (sz * (1 + mmr))
+    return p > 0 ? { px: p } : { none: true }
+  }
+  if (paper) return fresh(_planExecEquity(true))
+  const lev = _effLeverage(coin)
+  if (state.isIsolated) return fresh(lev > 0 ? sz * entry / lev : null)
+  const cur = _tradePositions().find(p => p.position.coin === coin)?.position
+  const curSzi = parseFloat(cur?.szi ?? 0) || 0
+  const r = _crossLiqEstimate(coin, curSzi, curSzi + signed, entry, sz * entry * 0.00045)
+  return r ? (r.none ? { none: true } : r.px > 0 ? { px: r.px } : null) : null
+}
+
 async function _planExecSheet({ coin, side, kind = 'now', plan, source = 'analysis' }) {
   const T = (en, es) => _T(en, es ?? en)
   const px = (n) => fmtPrice(n)
@@ -11211,6 +11233,7 @@ async function _planExecSheet({ coin, side, kind = 'now', plan, source = 'analys
     available:  _planExecAvail(paper),
     szDecimals: state.assetMap?.[coin]?.szDecimals ?? 4,
     leverage:   _effLeverage(coin),
+    liqOf:      (sz, entry) => _planLiq(coin, side, sz, entry, paper),
   })
 
   return new Promise(resolve => {

@@ -10,7 +10,7 @@
 // Everything this cannot know is REFUSED rather than defaulted. An account value that has not
 // loaded, sized as zero or as some fallback, is an order for an amount nobody chose — the same
 // rule that put a liq price at the entry and "$0 available" on a funded account.
-import { planTicket, fmtUsd, DEFAULT_RISK_PCT, MIN_NOTIONAL, MAX_RISK_PCT } from '../../src/planexec.js'
+import { planTicket, fmtUsd, ticketRows, TAKER_FEE, DEFAULT_RISK_PCT, MIN_NOTIONAL, MAX_RISK_PCT } from '../../src/planexec.js'
 
 let pass = 0, fail = 0
 const t = (n, c, x = '') => c ? (pass++, console.log('  PASS', n)) : (fail++, console.log('  FAIL', n, JSON.stringify(x)))
@@ -94,6 +94,25 @@ t('"now" is a market order', ok().orderType === 'market')
 t('anything else rests at the plan\'s entry', ok({ kind: 'pullback', mark: 150 }).orderType === 'limit')
 t('margin is the notional over the leverage', near(ok().margin, ok().notional / 10, 0.01))
 t('and is unknown, not zero, without a leverage', ok({ leverage: null }).margin === null)
+
+console.log('\n-- what it can win and lose, and where it liquidates --')
+{
+  const k = ok()
+  t('the stop costs more than its distance: fees in and out are added', k.lossNet > k.riskAtStop && near(k.lossNet - k.riskAtStop, k.notional * TAKER_FEE + k.sz * k.stop * TAKER_FEE, 1e-9))
+  t('the target nets less than its distance', k.winNet != null && k.winNet < k.sz * Math.abs(k.target - k.entry))
+  t('a resting entry pays the maker fee, not the taker', ok({ kind: 'pullback', mark: 150 }).feeIn < k.feeIn)
+  t('stop and target as % moves from the entry', k.stopPct < 0 && k.targetPct > 0)
+  t('no liquidation estimate: unknown, not zero', k.liqPx === null && !k.liqKnown)
+  const far = ok({ liqOf: (sz, e) => ({ px: e * 0.5 }) })
+  t('a liquidation past the stop is shown and not warned about', far.liqPx > 0 && !far.warnings.some(w => /Liquidation/.test(w)))
+  const near_ = ok({ liqOf: (sz, e) => ({ px: (e + SPCX.stop) / 2 }) })
+  t('a liquidation BEFORE the stop is warned about', near_.warnings.some(w => /before the stop/.test(w)))
+  t('nothing liquidates it: said, not a dash', ok({ liqOf: () => ({ none: true }) }).liqNone === true)
+  t('a liqOf that throws is unknown, not a crash', ok({ liqOf: () => { throw new Error('x') } }).liqPx === null)
+  const rows = Object.fromEntries(ticketRows(ok({ liqOf: (sz, e) => ({ px: e * 0.9 }) })).map(([a, b]) => [a, b]))
+  t('the sheet lists liq, win, loss and fees', ['Liq. price (est.)', 'If the target fills', 'If the stop fills', 'Fees (in + out)'].every(r => r in rows), rows)
+  t('win reads +, loss reads −, both with % of the account', /^\+\$[\d.]+ · \+[\d.]+%$/.test(rows['If the target fills']) && /^−\$[\d.]+ · −[\d.]+%$/.test(rows['If the stop fills']), rows)
+}
 
 console.log('\n-- money reads as money --')
 t('thousands', fmtUsd(1234.5) === '$1,235')

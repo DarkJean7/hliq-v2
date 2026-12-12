@@ -15,7 +15,8 @@ t('ARM with its own rate (5%) lands within 0.5% of Hyperliquid\'s $240.92', Math
 t('the flat 0.5% was the $230.46 on the ticket, ~4% too far from entry', Math.abs(flat - 230.46) < 0.02 && flat < 240.92 * 0.97, flat)
 
 t('one helper, 1 / (2 × max leverage), from the HIP-3-aware max', /function _mmrOf\(coin\) \{\n  const m = Number\(_coinMaxLev\(coin\)\)\n  return m > 0 \? 1 \/ \(2 \* m\) : 0\.01\n\}/.test(CLI))
-t('the desktop preview, the phone ticket and the grid plan all use it', (CLI.match(/const mmr = _mmrOf\(coin\)/g) || []).length === 2 && CLI.includes('const _MMR = _mmrOf(plan.coin)'))
+// Three since the plan sheet (_planLiq) estimates liquidation too.
+t('the desktop preview, the phone ticket, the plan sheet and the grid plan all use it', (CLI.match(/const mmr = _mmrOf\(coin\)/g) || []).length === 3 && CLI.includes('const _MMR = _mmrOf(plan.coin)'))
 t('no flat 0.005 maintenance rate is left', !/const (mmr|_MMR) = 0\.005/.test(CLI))
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed')

@@ -181,6 +181,11 @@ for (const [label, opts, mob] of [
   t('the button says what it will do', /Run on paper/.test(s.go), s.go)
   t('the ticket names a size, a value, the margin and the risk',
     ['Size', 'Order value', 'Margin', 'Risk at the stop', 'R:R'].every(k => Object.keys(s.rows).some(r => r.startsWith(k))), s.rows)
+  // Liq comes from the account (_planLiq), so only the browser can show it is wired: a number
+  // on the right side of the entry for a long, never a dash with an equity loaded.
+  const liqTxt = Object.entries(s.rows).find(([k]) => k.startsWith('Liq. price'))?.[1] ?? ''
+  t('the sheet shows an estimated liquidation price below a long\'s entry', /None at this size/.test(liqTxt) || (num(liqTxt) > 0 && num(liqTxt) < num(Object.entries(s.rows).find(([k]) => k.startsWith('Entry'))?.[1])), liqTxt)
+  t('and what the target and the stop would make or cost', /^\+\$/.test(Object.entries(s.rows).find(([k]) => k.startsWith('If the target'))?.[1] ?? '') && /^−\$/.test(Object.entries(s.rows).find(([k]) => k.startsWith('If the stop'))?.[1] ?? ''), s.rows)
   t('and the risk box opens at 1%', num(s.risk) === 1, s.risk)
 
   console.log('-- the size follows the risk, and the account --')
