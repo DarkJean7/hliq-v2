@@ -5,7 +5,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import { join } from 'node:path'
-import { AGENTS_V2, atrPct, volOf, chandelier, atrStop, splitAdjusted } from '../../src/agents2.js'
+import { AGENTS_V2, atrPct, volOf, chandelier, atrStop, splitAdjusted, closedDays } from '../../src/agents2.js'
 import { AGENTS } from '../../src/agents.js'
 import { createAgentRunner, COOL_MS } from '../../src/agentrunner.js'
 import { createPaperHost } from '../../src/paperhost.js'
@@ -95,6 +95,12 @@ console.log('-- each 2.0 against its v1 flaw --')
   const brQuiet = mk(80, i => (i === 79 ? 110 : 100))
   const k = bot('breakout2').decide(ctx({ daily: { BR: br, QUIET: brQuiet } }))
   t('Breakout 2.0: a 10-day high on 1.5× volume, not a quiet one', k.some(w => w.coin === 'BR') && !k.some(w => w.coin === 'QUIET'), k)
+  // Live, the series ends with TODAY's candle, still forming and stored with volume 0. Judged on
+  // that, the breakout above never fires: eleven days without a trade. It must read yesterday's.
+  const forming = (d) => [...d, { t: NOW, o: d.at(-1).c, h: d.at(-1).c, l: d.at(-1).c, c: d.at(-1).c, v: 0 }]
+  const kLive = bot('breakout2').decide(ctx({ now: NOW + 5 * H, daily: { BR: forming(br), QUIET: forming(brQuiet) } }))
+  t('Breakout 2.0: a forming candle with no volume yet does not hide a finished breakout', kLive.some(w => w.coin === 'BR') && !kLive.some(w => w.coin === 'QUIET'), kLive)
+  t('closedDays drops only an unfinished last day', closedDays(forming(br), NOW + 5 * H).length === br.length && closedDays(br, NOW).length === br.length && closedDays(forming(br), NOW + D).length === br.length + 1)
 
   // Funding: main markets, held its first day even if the rate dips.
   const fd = bot('funding2').decide(ctx({ funding: { Q0: 0.0001, 'xyz:Q1': 0.0002, Q2: 0.000001 }, daily: { 'xyz:Q1': flat() }, held: [{ coin: 'Q2', side: 'short', openedAt: NOW - 2 * H }] }))

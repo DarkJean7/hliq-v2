@@ -99,7 +99,10 @@ t('Bear 2.0 checks hourly now, not once a day', bot('bear2').every === HOUR, bot
 t('Bull 2.0 too', bot('bull2').every === HOUR, bot('bull2').every)
 t('Dip buyer 2.0 too', bot('dip2').every === HOUR, bot('dip2').every)
 t('Momentum 2.0 stays daily: hourly was measured and it loses', bot('momentum2').every === 24 * HOUR, bot('momentum2').every)
-t('Breakout 2.0 stays daily: its rule is a CLOSE past the 10-day high', bot('breakout2').every === 24 * HOUR, bot('breakout2').every)
+// Was "stays daily". Daily was right while the rule read today's candle, but that candle is still
+// forming and stored with volume 0, so live it never fired (eleven days, 2026-12-12). It now
+// reads only closed days, so the hourly check is the same rule acted on just after the close.
+t('Breakout 2.0 checks hourly, on CLOSED days only', bot('breakout2').every === HOUR && /closedDays\(ctx\.daily\[coin\], ctx\.now\)/.test(String(bot('breakout2').decide)), bot('breakout2').every)
 t('and both say why in the source, so the next person does not just flip them',
   src.includes('Stays DAILY on purpose') && (src.match(/Stays DAILY on purpose/g) ?? []).length === 2)
 t('no candle bot is left slower than daily', ['momentum2', 'dip2', 'bull2', 'bear2', 'breakout2']

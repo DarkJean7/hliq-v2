@@ -106,6 +106,12 @@ export function splitAdjusted(coin, candles) {
 }
 
 const ageOf = (ctx, h) => ctx.now - (h.openedAt ?? ctx.now)
+
+/** The daily series without today's unfinished candle: a "close" is only a close once the day ends. */
+export function closedDays(daily, now) {
+  const c = daily ?? []
+  return c.length && now < c[c.length - 1].t + DAY ? c.slice(0, -1) : c
+}
 const mainDex = (coin) => !String(coin).includes(':')
 
 /**
@@ -332,7 +338,14 @@ export const AGENTS_V2 = [
     // pokes past it", which is a much weaker signal and a different bot — measured at +99% → +3%
     // over the year, +42% → −8% over six months, with stops up by a third (tests/agents2-sweep.mjs).
     // A cadence is part of a rule here, not just how often the rule is evaluated.
-    id: 'breakout2', v2: 'breakout', name: 'Breakout 2.0', color: '#0d9488', lev: 1, max: 3, every: 24 * HOUR, coolStop: 3 * DAY, uses: ['daily'],
+    //
+    // 2026-12-12: no trade in eleven days live, while the same rule on finished days fired on
+    // eight of them. The runner's daily series ENDS with today's candle, still forming, and the
+    // server stores it with volume 0 (patchLast moves its price, never its volume). "1.5× the
+    // usual volume" against 0 never passed. The rule now reads only CLOSED days (closedDays), so
+    // the hourly check below is the same rule as the daily one, acted on within the hour after
+    // the close rather than at whatever time of day the bot happened to start.
+    id: 'breakout2', v2: 'breakout', name: 'Breakout 2.0', color: '#0d9488', lev: 1, max: 3, every: HOUR, coolStop: 3 * DAY, uses: ['daily'],
     blurb: ['Breakout, fixed: a close past the 10-day high or low on 1.5× the usual volume. Stop 2 ATR, then trailing at the opposite 10-day extreme; out after 15 days. 1×.',
             'Breakout, corregido: un cierre más allá del máximo o mínimo de 10 días con 1,5× el volumen habitual. Stop 2 ATR, luego móvil en el extremo opuesto de 10 días; sale a los 15 días. 1×.'],
     decide(ctx) {
@@ -340,7 +353,7 @@ export const AGENTS_V2 = [
       if (!enough(ctx, uni)) return null
       const keep = []
       for (const h of ctx.held ?? []) {
-        const d = ctx.daily[h.coin]
+        const d = closedDays(ctx.daily[h.coin], ctx.now)
         if (!d || d.length < 11) { keep.push({ coin: h.coin, side: h.side, why: 'no candles: kept' }); continue }
         const age = ageOf(ctx, h)
         if (age >= 15 * DAY) continue
@@ -349,7 +362,7 @@ export const AGENTS_V2 = [
       }
       const cands = []
       for (const coin of uni) {
-        const d = ctx.daily[coin]
+        const d = closedDays(ctx.daily[coin], ctx.now)
         if (!d || d.length < 22) continue
         const last = d.at(-1), prev = d.slice(-11, -1).map(k => k.c)
         const vAvg = d.slice(-21, -1).reduce((s, k) => s + (k.v || 0), 0) / 20
