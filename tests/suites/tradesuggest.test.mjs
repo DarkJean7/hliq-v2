@@ -63,7 +63,13 @@ t('signals against the position: say so', actionOf('short', setup, { side: 'long
 t('mixed while holding: keep it, do not add', actionOf('wait', setup, { side: 'long' }).kind === 'holdNoAdd')
 t('a hedge is not a side to advise on', actionOf('long', setup, { side: 'long', hedged: true }).kind === 'now')
 t('not at the level: wait for the pullback', actionOf('long', { ...setup, active: null }, null).kind === 'pullback')
-t('stretched: never "now", even at the level', actionOf('long', setup, null, true).kind === 'pullback')
+// Was: stretched → always "pullback". That told a user "not here" with price on the entry
+// (76.515 vs 76.518); at the level a stretched move now reads "now, but smaller".
+t('stretched at the level: open smaller, not "wait"', actionOf('long', setup, null, true).kind === 'atStretched')
+t('stretched away from the level: wait for the pullback', actionOf('long', { ...setup, active: null }, null, true, setup.long.entry * 1.05).kind === 'pullback')
+t('price on the entry with no active zone: "now", never "not here"', actionOf('short', { ...setup, active: null }, null, false, setup.short.entry * 0.9999).kind === 'now')
+t('price on the entry, stretched: "now, but smaller"', actionOf('short', { ...setup, active: null }, null, true, setup.short.entry).kind === 'atStretched')
+t('the stretched text says go smaller and gives the levels', /go smaller: entry/.test(suggestHtml({ verdict: 'short', score: -40, confidence: 'medium', factors: [], risks: [], action: { kind: 'atStretched', side: 'short', plan: setup.short } }, { T: (e) => e, fmtPx: (x) => String(x), esc: (x) => x })))
 t('no plan on that side: says there is no level for a stop', actionOf('long', {}, null).kind === 'noLevel')
 const html = suggestHtml(up, { T: (en) => en, fmtPx: (x) => String(x), esc: (s) => String(s) })
 t('the card names the plan\'s numbers', html.includes('entry 99, stop 97, target 106 (R:R 3.5)'), html.slice(0, 300))

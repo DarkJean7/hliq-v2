@@ -176,11 +176,14 @@ export function suggest(i, T = (en) => en) {
   if (known.length < 4) confidence = down[confidence]
   if (extended && verdict !== 'wait') confidence = down[confidence]
 
-  return { verdict, score, confidence, factors, risks, action: actionOf(verdict, st, i.pos, extended) }
+  return { verdict, score, confidence, factors, risks, action: actionOf(verdict, st, i.pos, extended, px) }
 }
 
 /** What to do, in terms of the Analysis plan. Holding a position, about that position. */
-export function actionOf(verdict, st, pos, extended) {
+// `px` is the live price. A plan's entry is the price itself once price is in the zone, so
+// "wait for the level" must not be said while price is on it: 76.518 against 76.515 read
+// "not here". At the level it is "now", or, when the move is stretched, "now, but smaller".
+export function actionOf(verdict, st, pos, extended, px) {
   const plan = verdict === 'wait' ? null : st?.[verdict] ?? null
   if (pos && !pos.hedged) {
     if (verdict === 'wait') return { kind: 'holdNoAdd', side: pos.side, plan: st?.[pos.side] ?? null }
@@ -189,7 +192,9 @@ export function actionOf(verdict, st, pos, extended) {
   }
   if (verdict === 'wait') return { kind: 'wait', side: null, plan: null, long: st?.long ?? null, short: st?.short ?? null }
   if (!plan) return { kind: 'noLevel', side: verdict, plan: null }
-  return { kind: st?.active === verdict && !extended ? 'now' : 'pullback', side: verdict, plan }
+  const atLevel = px > 0 && plan.entry > 0 && Math.abs(px - plan.entry) <= px * 0.0015
+  if (atLevel || st?.active === verdict) return { kind: extended ? 'atStretched' : 'now', side: verdict, plan }
+  return { kind: 'pullback', side: verdict, plan }
 }
 
 /** The card's top section. `fmtPx` formats a price; `prv` masks numbers in privacy mode. */
@@ -204,6 +209,7 @@ export function suggestHtml(sg, { T, fmtPx, esc }) {
   const act = {
     now: () => T(`Open a ${side(a.side)} now: ${lv(pl)}.`, `Abre un ${side(a.side)} ahora: ${lv(pl)}.`),
     pullback: () => T(`Open a ${side(a.side)} on a ${a.side === 'long' ? 'pullback' : 'bounce'} to the level, not here: ${lv(pl)}.`, `Abre un ${side(a.side)} en un ${a.side === 'long' ? 'retroceso' : 'rebote'} al nivel, no aquí: ${lv(pl)}.`),
+    atStretched: () => T(`Price is at the level now, but the move is stretched. If you open a ${side(a.side)} here, go smaller: ${lv(pl)}.`, `El precio está en el nivel, pero el movimiento está estirado. Si abres un ${side(a.side)} aquí, hazlo más pequeño: ${lv(pl)}.`),
     noLevel: () => T(`Leaning ${side(a.side)}, but no level nearby to set a stop against. If you take it, take it small.`, `Inclinado a ${side(a.side)}, pero sin nivel cercano para el stop. Si entras, entra pequeño.`),
     wait: () => T('No edge either way. Stay out, or trade only at the levels:', 'Sin ventaja clara. Quédate fuera, u opera solo en los niveles:') +
       (a.long ? ' ' + T(`long near ${fmtPx(a.long.entry)}`, `largo cerca de ${fmtPx(a.long.entry)}`) : '') + (a.long && a.short ? T(', ', ', ') : '') +
