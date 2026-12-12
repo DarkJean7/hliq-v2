@@ -7427,7 +7427,9 @@ body.is-mob-view .mob-v-bottom { display: grid; }
 @media (min-width: 769px) {
   #outcomesRoot .oc-card.oc-expanded { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 440px; max-width: 94vw; max-height: 88vh; overflow-y: auto; z-index: 1200; box-shadow: 0 8px 48px rgba(0,0,0,0.6); cursor: default; }
   #outcomesRoot .oc-card.oc-expanded .oc-compact-info { display: none; }
-  #outcomesRoot .oc-card.oc-expanded .oc-card-close { display: flex; justify-content: flex-end; position: sticky; top: 0; background: var(--panel); padding: 2px 0 6px; z-index: 2; cursor: pointer; }
+  /* border and colour as on the phone: without them the browser drew the bare button, an empty white box. */
+  #outcomesRoot .oc-card.oc-expanded .oc-card-close { display: flex; justify-content: flex-end; position: sticky; top: 0; background: var(--panel-o, var(--panel)); padding: 2px 0 6px; z-index: 2; cursor: pointer; border: none; color: var(--muted); font-size: 16px; }
+  #outcomesRoot .oc-card.oc-expanded .oc-card-close:hover { color: var(--fg); }
 }
 
 /* ── Portfolio chart controls (inline + Advanced) ───────────────────────────
@@ -9000,3 +9002,10 @@ html.has-bg-image .oc-card { background: color-mix(in oklch, var(--panel) 88%, #
 .wo-armed .watch-ticker-item:not(.wo-lifted), .wo-armed .mob-watch-cell:not(.wo-lifted) { animation: wo-wiggle .32s ease-in-out infinite; }
 .wo-armed .watch-ticker-item:nth-child(even):not(.wo-lifted), .wo-armed .mob-watch-cell:nth-child(even):not(.wo-lifted) { animation-delay: -.16s; }
 @media (prefers-reduced-motion: reduce) { .wo-armed .watch-ticker-item, .wo-armed .mob-watch-cell { animation: none !important; } }
+
+/* The open outcome card is solid, even over a wallpaper where --panel goes see-through: "make the
+   card non-transparent only when chosen". The cards in the grid keep their glass. Its copy holds
+   its place in the grid while it is open (_ocGhostFor in main.js). */
+html.has-bg-image .oc-card.oc-expanded, html.has-bg-image #outcomesRoot .oc-card.oc-expanded,
+html.has-bg-image #mobPredictOverlay .oc-card.oc-expanded { background: var(--panel-o, var(--bg)) !important; }
+.oc-card.oc-ghost { pointer-events: none; }

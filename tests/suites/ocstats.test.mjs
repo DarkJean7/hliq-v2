@@ -39,7 +39,7 @@ t('nothing known: no guess', topicGlyph('something else entirely') === null)
 const cli = fs.readFileSync('src/main.js', 'utf8')
 t('open interest is the default sort', cli.includes('<option value="oi" selected>Open interest</option>'))
 t('with volume beside it', cli.includes('<option value="vol">Volume (24h)</option>'))
-t('sorting keeps the sections (and Trending) instead of flattening the page', cli.includes("if (el.classList.contains('oc-card')) run.push(el)") && !cli.includes("Headings would now sit above whatever happened to land under them"))
+t('sorting keeps the sections (and Trending) instead of flattening the page', cli.includes("if (el.classList.contains('oc-card') && !el.classList.contains('oc-ghost')) run.push(el)") && !cli.includes("Headings would now sit above whatever happened to land under them"))
 // Trending moved from open interest to 24h volume ("sort trending now by volume"); the list sort stays OI.
 t('Trending is the most traded markets, by 24h volume', cli.includes('.sort((a, b) => volOf(b) - volOf(a)).slice(0, 10)'))
 // Ten: at six the NBA championship (seventh) was cut off.

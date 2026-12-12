@@ -146,6 +146,9 @@ await waitFor(p, 'the dashboard', () => document.getElementById('dashboard')?.cl
 await p.evaluate(() => document.querySelectorAll('#annModal, #langChooseModal, #onboardSheet').forEach(e => e.remove()))
 await p.evaluate(() => window.switchTab('outcomes'))
 await waitFor(p, 'the outcome cards', () => document.querySelectorAll('#ocGrid .oc-card').length >= 4)
+// "the outcomes tab feel like sluggish": three quarters of every card was its open view (header,
+// stats, chart, trade panel), built for every market and hidden. Now built when a card opens.
+t('on load, no card carries its trade panel or chart', await p.evaluate(() => document.querySelectorAll('#ocGrid .oc-panel, #ocGrid .oc-chart-wrap').length), 0)
 
 console.log('\n-- a chip per market that has outcomes --')
 const chips = await p.evaluate(() => [...document.querySelectorAll('#ocUnds .oc-und')].map(b => b.dataset.und))
@@ -235,6 +238,35 @@ console.log('\n-- sections start folded --')
     document.querySelectorAll('#ocGrid .oc-sec-head[data-sec]').forEach(h => window.__ocToggleSec(h.dataset.sec, true))
     document.querySelectorAll('#ocGrid .oc-sub-head').forEach(h => window.__ocToggleSub(h.dataset.cat, h.dataset.sub, true))
   })
+}
+
+// "when i choose one market it dissappears from the backgorund making it weird. just leave it also in
+// the background. also make the card non-transparent only when chosen. the outcomes tab feel like sluggish"
+console.log('\n-- an open market stays in the grid, solid on top, built only when opened --')
+{
+  await p.evaluate(() => { document.getElementById('ocSearchInput').value = ''; window.__ocSetUnd('all'); window.__ocSetCat('all') })
+  const slots = () => p.evaluate(() => [...document.querySelectorAll('#ocGrid > *')].filter(e => e.getBoundingClientRect().width > 0 && !e.classList.contains('oc-expanded'))
+    .slice(0, 12).map(e => { const r = e.getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)].join(',') }))
+  const und0 = await p.evaluate(() => document.getElementById('ocUnds')?.textContent ?? '')
+  // The filters above re-pack the masonry grid, and it settles over a few frames. Measured before it
+  // has, the comparison is with a layout that was about to change anyway. Wait until it holds still.
+  const settled = async () => { let last = null; for (let i = 0; i < 30; i++) { const now = JSON.stringify(await slots()); if (now === last) return; last = now; await p.waitForTimeout(250) } }
+  await settled()
+  const before = await slots()
+  await p.evaluate(() => document.documentElement.classList.add('has-bg-image'))
+  await p.evaluate(() => window.__ocExpandCard(14726))
+  t('opening a card moves nothing in the grid behind it', await slots(), before)
+  t('a copy of it holds its place, not clickable, without ids', await p.evaluate(() => { const g = document.querySelector('#ocGrid .oc-ghost'); return !!g && !g.id && !g.querySelector('[id]') && getComputedStyle(g).pointerEvents === 'none' }), true)
+  t('the open card has its panel and chart', await p.evaluate(() => !!document.querySelector('#oc-card-14726 .oc-panel') && !!document.querySelector('#oc-card-14726 canvas')), true)
+  t('and is solid over a wallpaper', await p.evaluate(() => { const m = getComputedStyle(document.getElementById('oc-card-14726')).backgroundColor.match(/rgba?\(([^)]+)\)/); const v = m ? m[1].split(',').map(Number) : []; return v.length === 3 || v[3] === 1 }), true)
+  t('while the cards behind keep their glass', await p.evaluate(() => getComputedStyle(document.querySelector('#ocGrid .oc-card:not(.oc-expanded):not(.oc-ghost)')).backgroundColor) !== await p.evaluate(() => getComputedStyle(document.getElementById('oc-card-14726')).backgroundColor), true)
+  await p.evaluate(() => window.__ocFilter())   // re-count and re-filter with the copy in the grid
+  t('the copy is not counted or filtered as a market', await p.evaluate(() => document.getElementById('ocUnds')?.textContent ?? ''), und0)
+  t('nor listed twice', await p.evaluate(() => document.querySelectorAll('#ocGrid .oc-card:not(.oc-ghost)[id="oc-card-14726"]').length), 1)
+  await p.evaluate(() => window.__ocCloseExpanded())
+  await settled()
+  t('closing removes the copy, and the grid is as it was', [await p.evaluate(() => document.querySelectorAll('.oc-ghost').length), await slots()], [0, before])
+  await p.evaluate(() => document.documentElement.classList.remove('has-bg-image'))
 }
 
 // "lets update the outcomes charts to make them more responsive. also show charts of multiple options"
@@ -451,7 +483,11 @@ const counts = await p.evaluate(() => new Promise((res) => {
 }))
 t('three seconds of ticking replaced no countdown nodes', counts.list, 0)
 t('while the countdowns did change', counts.text > 0, true)
-t('and they show time left, not a dash', await p.evaluate(() => /\d+h \d+m \d+s/.test(document.querySelector('[id^="oc-cd-"]')?.textContent ?? '')), true)
+// A card's open view (and its countdown) is built when it opens, so this opens the BTC card and reads
+// its countdown, rather than whichever one comes first in the page. Its first value must be a time.
+await p.evaluate(() => window.__ocExpandCard(14726))
+t('and they show time left, not a dash', await p.evaluate(() => /\d+h \d+m \d+s/.test(document.getElementById('oc-cd-14726')?.textContent ?? '')), true)
+await p.evaluate(() => window.__ocCloseExpanded())
 
 // The phone: the same list, in the Predictions sheet. Folded there too.
 console.log('\n-- the phone: sections start folded too --')

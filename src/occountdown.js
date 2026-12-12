@@ -53,7 +53,9 @@ export function createCountdowns({ doc = globalThis.document, now = () => Date.n
     if (!en.el?.isConnected) {
       if (en.el) { io?.unobserve(en.el); seen.delete(en.el) }
       en.el = doc.getElementById('oc-cd-' + id); en.text = null; en.urgent = null
-      if (en.el) io?.observe(en.el)
+      // A card's open view is built when it opens (main.js _ocEnsureFull), long after start()'s
+      // first paint: written now, or it would say "—" until it scrolled into view.
+      if (en.el) { io?.observe(en.el); paint(en, now()) }
     }
     if (!en.cEl?.isConnected) {
       if (en.cEl) { io?.unobserve(en.cEl); seen.delete(en.cEl) }

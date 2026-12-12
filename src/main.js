@@ -40365,6 +40365,49 @@ function _ocGetCategory(o, d) {
   return 'other'
 }
 
+// The open card IS the grid's card, moved on top as a fixed sheet -- which left a hole where it
+// was and slid every card after it up one place: "when i choose one market it dissappears from the
+// background making it weird. just leave it also in the background". A copy now holds its place
+// while it is open: the same card as it looked, without ids (so nothing that looks a market up by
+// id finds it), without its hidden chart and panel, and skipped by the loops that sort, filter or
+// count cards (.oc-ghost). Removed on close.
+// A card's open view, as text until it is opened (see the card template in renderOutcomes).
+const _ocFullTpl = new Map()
+function _ocEnsureFull(card, id) {
+  if (!card || card.querySelector('.oc-panel')) return
+  const html = _ocFullTpl.get(Number(id))
+  if (!html) return
+  card.insertAdjacentHTML('beforeend', html)
+  // Fill it from what is already known, rather than dashes until the next 5-second refresh.
+  const p = _ocPrices[id]
+  if (p?.yes > 0) {
+    const upd = (bid, px) => { const b = document.getElementById(bid); if (!b || !(px >= 0)) return
+      _ocSetText(b.querySelector('.oc-sel-pct'), (px * 100).toFixed(0) + '%'); _ocSetText(b.querySelector('.oc-sel-price'), (px * 100).toFixed(3) + '¢') }
+    upd('oc-sel-yes-' + id, p.yes); upd('oc-sel-no-' + id, p.no)
+    const ch = document.getElementById('oc-chance-' + id)
+    if (ch) { _ocSetText(ch, (p.yes * 100).toFixed(0) + '%'); _ocSetClass(ch, 'oc-stat-val ' + (p.yes > 0.5 ? 'pos' : 'neg')) }
+  }
+  _ocSyncBalRow?.(card.querySelector('.oc-panel'))
+  // Its countdown now exists: written now, not on the ticker's next second.
+  _ocCountdowns.tick()
+}
+
+let _ocGhost = null
+function _ocGhostFor(card) {
+  _ocGhost?.remove(); _ocGhost = null
+  if (!card?.parentNode) return
+  const g = card.cloneNode(true)
+  g.removeAttribute('id'); g.removeAttribute('onclick')
+  for (const k of Object.keys(g.dataset)) delete g.dataset[k]
+  g.querySelectorAll('[id]').forEach(e => e.removeAttribute('id'))
+  g.querySelectorAll('.oc-panel, .oc-chart-wrap, canvas, .oc-card-close').forEach(e => e.remove())
+  g.classList.remove('oc-expanded')
+  g.classList.add('oc-ghost')
+  g.setAttribute('aria-hidden', 'true')
+  card.parentNode.insertBefore(g, card)
+  _ocGhost = g
+}
+
 window.__ocExpandCard = function(id) {
   // Already open: do nothing. Clicks on inner controls (Yes/No, +10, amount…)
   // bubble up to this handler — collapsing here would kick the user off the
@@ -40377,7 +40420,7 @@ window.__ocExpandCard = function(id) {
   }
   _ocExpandedId = id
   const card = document.getElementById('oc-card-' + id)
-  if (card) { card.classList.add('oc-expanded'); card.scrollTop = 0 }
+  if (card) { _ocGhostFor(card); _ocEnsureFull(card, id); card.classList.add('oc-expanded'); card.scrollTop = 0 }
   // Freeze the sheet/list behind the card so touch scrolls the card, not the
   // background (the card is a DOM child of the scrollable #mobPredictBody).
   document.body.classList.add('oc-card-open')
@@ -40474,6 +40517,7 @@ window.__ocBotStart = async function() {
 
 window.__ocCloseExpanded = function() {
   if (_ocExpandedId !== null) document.getElementById('oc-card-' + _ocExpandedId)?.classList.remove('oc-expanded')
+  _ocGhost?.remove(); _ocGhost = null
   _ocExpandedId = null
   document.body.classList.remove('oc-card-open')
   document.getElementById('ocExpandBackdrop')?.classList.remove('active')
@@ -40495,7 +40539,7 @@ function _ocRenderUnds() {
   const host = document.getElementById('ocUnds')
   if (!host) return
   const by = new Map()
-  for (const c of document.querySelectorAll('#ocGrid .oc-card[data-und]')) {
+  for (const c of document.querySelectorAll('#ocGrid .oc-card[data-und]:not(.oc-ghost)')) {
     const k = c.dataset.und
     if (!k) continue
     const e = by.get(k) ?? { n: 0, raw: c.dataset.undRaw || k }
@@ -40579,7 +40623,7 @@ window.__ocSort = function() {
     run = []
   }
   for (const el of [...grid.children]) {
-    if (el.classList.contains('oc-card')) run.push(el)
+    if (el.classList.contains('oc-card') && !el.classList.contains('oc-ghost')) run.push(el)
     else flush(el)
   }
   flush(null)
@@ -40587,7 +40631,7 @@ window.__ocSort = function() {
 
 window.__ocFilter = function() {
   const q = (document.getElementById('ocSearchInput')?.value || '').toLowerCase().trim()
-  document.querySelectorAll('#ocGrid .oc-card').forEach(card => {
+  document.querySelectorAll('#ocGrid .oc-card:not(.oc-ghost)').forEach(card => {
     const matchCat = _ocActiveCat === 'all' || card.dataset.cat === _ocActiveCat
     const matchUnd = _ocActiveUnd === 'all' || card.dataset.und === _ocActiveUnd
     const matchQ   = !q || (card.dataset.q || '').includes(q)
@@ -40648,7 +40692,7 @@ function _ocSectionize() {
   const grid = document.getElementById('ocGrid')
   if (!grid) return
   // Runs for both the desktop grid (#outcomesRoot) and the mobile sheet (#mobPredictBody)
-  const cards = [...grid.querySelectorAll('.oc-card:not(.oc-event)')]
+  const cards = [...grid.querySelectorAll('.oc-card:not(.oc-event):not(.oc-ghost)')]
   if (!cards.length) return
   const cardById = {}
   for (const c of cards) cardById[c.id.replace('oc-card-', '')] = c
@@ -41205,6 +41249,7 @@ async function renderOutcomes() {
   _ocActiveCat  = 'all'
   _ocActiveUnd  = 'all'      // a fresh grid shows everything, chips included
   _ocExpandedId = null
+  _ocGhost = null            // went with the old grid
   root.innerHTML = '<div class="ma-loading">Loading prediction markets…</div>'
   try {
     const info = new InfoClient({ transport: _transport })
@@ -41272,26 +41317,11 @@ async function renderOutcomes() {
       const st      = _ocStats.get(Number(o.outcome))
       const spK     = cat === 'sports' ? sportOf(full.sport, full.competition, o.name, line1, line2) : null
       const spL     = spK ? leagueOf(full.competition, line1, line2, o.name) : null
-      return `<div class="oc-card" id="oc-card-${o.outcome}" data-cat="${cat}"${spK ? ` data-sport="${spK}"` : ''}${spL ? ` data-league="${esc(spL)}"` : ''} data-und="${esc(_ocUndKey(full.underlying))}" data-und-raw="${esc(full.underlying ?? '')}" data-q="${esc(searchQ)}"${
-        closeMs ? ` data-oc-close="${closeMs}"` : ''}${st ? ` data-oc-oi="${st.oi}" data-oc-vol="${st.vol}"` : ''} onclick="window.__ocExpandCard(${o.outcome})">
-        <div class="oc-compact-info">
-          ${d.underlying ? `<span class="oc-compact-icon">${_coinIconHtml(d.underlying)}</span>` : _ocTopicIcon(o.name, line1, line2, full.competition, full.sport, full.award, full.institution)}
-          <div class="oc-compact-q">${esc(line1)}${line2 ? ' ' + esc(line2) : ''}</div>
-          <div class="oc-compact-right">
-            <span class="oc-compact-pct" id="oc-compact-pct-${o.outcome}">—</span>
-            <span class="oc-compact-cd" id="oc-compact-cd-${o.outcome}">—</span>
-          </div>
-        </div>
-        <div class="oc-mini-row">
-          <button class="oc-mini-btn oc-mini-yes" id="oc-mini-yes-${o.outcome}">${esc(s0)} —</button>
-          <button class="oc-mini-btn oc-mini-no"  id="oc-mini-no-${o.outcome}">${esc(s1)} —</button>
-        </div>
-        <div class="oc-compact-foot">
-          <span class="oc-live"><i class="oc-live-dot"></i>Live</span>
-          ${st ? `<span class="oc-compact-vol">${ocFmtUsd(st.vol)} Vol.</span>` : ''}
-          <span class="oc-compact-when">${esc(d.expiry ? _fmtOutcomeExpiry(d.expiry) : '')}</span>
-        </div>
-        <button class="oc-card-close" onclick="event.stopPropagation();window.__ocCloseExpanded()">✕</button>
+      // The open view -- header, stats, chart and trade panel, three quarters of a card's elements --
+      // is NOT put in the page here. With every market built up front the grid held ~34,000
+      // elements for 335 markets and a refresh blocked the page for 140-660 ms ("the outcomes tab
+      // feel like sluggish"). It is kept as text and added when the card opens (_ocEnsureFull).
+      _ocFullTpl.set(Number(o.outcome), `        <button class="oc-card-close" onclick="event.stopPropagation();window.__ocCloseExpanded()">✕</button>
         <div class="oc-card-head">
           <div class="oc-full-q">
             <div>${esc(line1)}</div>
@@ -41413,6 +41443,26 @@ async function renderOutcomes() {
             ⚡ Configure spread grid bot
           </button>
           <div style="font-size:10px;color:var(--muted);text-align:center;margin-top:5px">Market-maker grid — buys dips, sells rips, never below cost. Manage in Strategies.</div>
+        </div>
+`)
+      return `<div class="oc-card" id="oc-card-${o.outcome}" data-cat="${cat}"${spK ? ` data-sport="${spK}"` : ''}${spL ? ` data-league="${esc(spL)}"` : ''} data-und="${esc(_ocUndKey(full.underlying))}" data-und-raw="${esc(full.underlying ?? '')}" data-q="${esc(searchQ)}"${
+        closeMs ? ` data-oc-close="${closeMs}"` : ''}${st ? ` data-oc-oi="${st.oi}" data-oc-vol="${st.vol}"` : ''} onclick="window.__ocExpandCard(${o.outcome})">
+        <div class="oc-compact-info">
+          ${d.underlying ? `<span class="oc-compact-icon">${_coinIconHtml(d.underlying)}</span>` : _ocTopicIcon(o.name, line1, line2, full.competition, full.sport, full.award, full.institution)}
+          <div class="oc-compact-q">${esc(line1)}${line2 ? ' ' + esc(line2) : ''}</div>
+          <div class="oc-compact-right">
+            <span class="oc-compact-pct" id="oc-compact-pct-${o.outcome}">—</span>
+            <span class="oc-compact-cd" id="oc-compact-cd-${o.outcome}">—</span>
+          </div>
+        </div>
+        <div class="oc-mini-row">
+          <button class="oc-mini-btn oc-mini-yes" id="oc-mini-yes-${o.outcome}">${esc(s0)} —</button>
+          <button class="oc-mini-btn oc-mini-no"  id="oc-mini-no-${o.outcome}">${esc(s1)} —</button>
+        </div>
+        <div class="oc-compact-foot">
+          <span class="oc-live"><i class="oc-live-dot"></i>Live</span>
+          ${st ? `<span class="oc-compact-vol">${ocFmtUsd(st.vol)} Vol.</span>` : ''}
+          <span class="oc-compact-when">${esc(d.expiry ? _fmtOutcomeExpiry(d.expiry) : '')}</span>
         </div>
       </div>`
     }).join('')
