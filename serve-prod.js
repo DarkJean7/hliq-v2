@@ -1695,8 +1695,16 @@ createServer((req, res) => {
     if (!coin || coin.length > 40 || !/^[A-Za-z0-9:@._/-]+$/.test(coin)) { res.writeHead(400).end(); return }
     oipFromDisk()
     const now = Date.now(), log = olLoad()
+    // The newest call up to 12 hours old, with its time. callAt() allows one cadence slot (five
+    // hours for a 24h call), which is right for "what did it say when I traded" but too tight for
+    // "what does it say now": the logger cycles ~370 markets and the builder-dex ones come round
+    // less often, so oil's 24h call was seven hours old and the card said there was none.
     const oracle = {}
-    for (const h of [1, 4, 24]) oracle['h' + h] = callAt(log, coin, h, now)
+    for (const h of [1, 4, 24]) {
+      let best = null
+      for (const e of log.entries) if (e.coin === coin && e.hours === h && e.t <= now && now - e.t <= 12 * 3600e3 && (!best || e.t > best.t)) best = e
+      oracle['h' + h] = best ? { t: best.t, score: best.score, lean: best.lean } : null
+    }
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=120' })
       .end(JSON.stringify({ coin, at: oipData?.at ?? null, oi: seriesFor(oipData, coin), oracle }))
     return

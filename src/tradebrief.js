@@ -170,7 +170,7 @@ function suggestion() {
   try {
     return suggest({
       closes: inp.closes, price: ctx.price(coin), funding: inp.funding,
-      oi: series ? { d24, d4, flow24: flowOf(d24), flow4: flowOf(d4) } : null,
+      oi: series ? { d24, d4, flow24: flowOf(d24), flow4: flowOf(d4), since: series[0]?.[0] ?? null } : null,
       oracle: pl?.oracle ?? null, setup: r?.setup ?? null,
       pos: p ? { side: p.side, hedged: p.hedged } : null,
     }, T)

@@ -77,7 +77,16 @@ const main = fs.readFileSync('src/main.js', 'utf8')
 t('funding history goes through the metered client and waits out a rate limit', /if \(stale && !hit\?\.busy && !_hlLimited\(\)\) \{[\s\S]{0,200}infoClient\.fundingHistory/.test(main))
 const srv = fs.readFileSync('serve-prod.js', 'utf8')
 t('the server samples OI on a timer, one worker at a time', /function oipRefresh\(\)[\s\S]{0,800}OIP_LOCK/.test(srv) && /setInterval\(\(\) => \{ oipRefresh\(\) \}/.test(srv))
-t('and serves it with the Oracle\'s calls at /coin-pulse', /url === '\/coin-pulse'[\s\S]{0,900}callAt\(log, coin, h, now\)/.test(srv))
+t('and serves it with the Oracle\'s calls at /coin-pulse', /url === '\/coin-pulse'/.test(srv))
+// Oil's 24h call was seven hours old, and callAt()'s five-hour window said there was none.
+t('the Oracle\'s newest call counts for twelve hours, not one cadence slot', /url === '\/coin-pulse'[\s\S]{0,1600}now - e\.t <= 12 \* 3600e3/.test(srv))
+const now0 = Date.now()
+const aged = suggest({ closes: climb, oracle: { h24: { score: 16, t: now0 - 7 * 3600e3 } }, now: now0 })
+t('an older call says how old', /Oracle 24h call: \+16 \(up, 7h ago\)/.test(aged.factors.find(x => x.id === 'oracle').text), aged.factors)
+const early = suggest({ closes: climb, oi: { d24: null, d4: null, since: now0 - 35 * 60e3 }, now: now0 })
+t('open interest not ready says when it will be', /recording since 35 min ago\. The first read is ready in about 4h/.test(early.factors.find(x => x.id === 'oi').text), early.factors)
+const never = suggest({ closes: climb, oi: null, now: now0 })
+t('and a market never recorded says that instead', /not recorded for this market yet/.test(never.factors.find(x => x.id === 'oi').text))
 
 console.log('-- the position cards on the phone\'s Trade screen --')
 // "in mobile "trade" tab its missing the position card of the chosen asset"

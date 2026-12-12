@@ -60,7 +60,7 @@ export function pctile(xs, x) {
  *   closes   hourly closes, oldest first (≥ 50 for a trend read)
  *   price    the live price
  *   funding  { now: hourly rate, hist: [hourly rates] } | 'none' | null | undefined  (see the crowding factor)
- *   oi       { d24: change(), d4: change(), flow24, flow4 } | null    (src/oipulse.js)
+ *   oi       { d24: change(), d4: change(), flow24, flow4, since } | null    (src/oipulse.js)
  *   oracle   { h24: { score, lean }, h4, h1 } | null
  *   setup    the Analysis setup (src/analysis.js readSetup) | null
  *   pos      { side: 'long'|'short', hedged } | null
@@ -128,7 +128,14 @@ export function suggest(i, T = (en) => en) {
   const oi = i.oi
   const ch = oi?.d24 ?? oi?.d4 ?? null, flow = oi?.d24 ? oi.flow24 : oi?.flow4
   const span = oi?.d24 ? '24h' : '4h'
-  if (!ch) add('oi', null, T('Open interest: still collecting readings for this market.', 'Interés abierto: aún recogiendo lecturas de este mercado.'))
+  if (!ch) {
+    // Not yet a reading four hours back. Say when there will be, rather than only "collecting".
+    const since = oi?.since, now = i.now ?? Date.now()
+    const left = since ? Math.max(0, 4 - (now - since) / 3600e3) : null
+    add('oi', null, !since ? T('Open interest: not recorded for this market yet.', 'Interés abierto: aún no se registra para este mercado.')
+      : T(`Open interest: recording since ${Math.max(0, Math.round((now - since) / 60e3))} min ago. The first read is ready in about ${left < 1 ? Math.max(1, Math.round(left * 60)) + ' min' : Math.ceil(left) + 'h'}.`,
+          `Interés abierto: se registra desde hace ${Math.max(0, Math.round((now - since) / 60e3))} min. La primera lectura estará en unas ${left < 1 ? Math.max(1, Math.round(left * 60)) + ' min' : Math.ceil(left) + 'h'}.`))
+  }
   else {
     const o = `${ch.oiPct >= 0 ? '+' : ''}${ch.oiPct.toFixed(1)}%`, p = `${ch.pxPct >= 0 ? '+' : ''}${ch.pxPct.toFixed(1)}%`
     const txt = {
@@ -146,7 +153,10 @@ export function suggest(i, T = (en) => en) {
   if (!oc || !Number.isFinite(oc.score)) add('oracle', null, T('No Oracle call on this market right now.', 'Ahora no hay predicción del Oráculo en este mercado.'))
   else {
     const s = oc.score
-    add('oracle', clamp(s / 35, -2, 2), T(`Oracle 24h call: ${s > 0 ? '+' : ''}${s.toFixed(0)} (${s >= 15 ? 'up' : s <= -15 ? 'down' : 'flat'}).`, `Predicción 24h del Oráculo: ${s > 0 ? '+' : ''}${s.toFixed(0)} (${s >= 15 ? 'al alza' : s <= -15 ? 'a la baja' : 'plana'}).`))
+    // Its age, once it is old enough to matter.
+    const hAgo = oc.t ? Math.floor(((i.now ?? Date.now()) - oc.t) / 3600e3) : 0
+    const age = hAgo >= 2 ? T(`, ${hAgo}h ago`, `, hace ${hAgo}h`) : ''
+    add('oracle', clamp(s / 35, -2, 2), T(`Oracle 24h call: ${s > 0 ? '+' : ''}${s.toFixed(0)} (${s >= 15 ? 'up' : s <= -15 ? 'down' : 'flat'}${age}).`, `Predicción 24h del Oráculo: ${s > 0 ? '+' : ''}${s.toFixed(0)} (${s >= 15 ? 'al alza' : s <= -15 ? 'a la baja' : 'plana'}${age}).`))
   }
 
   // 6. Levels: is price at a place a trade has a near stop?
