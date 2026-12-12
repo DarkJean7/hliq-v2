@@ -239,8 +239,11 @@ for (const [label, opts, mob] of [
   const act = p.locator('#paperToastHost .ptoast-act')
   t('the toast offers to open the paper account', await act.count() === 1 && /View paper account/.test(await act.first().textContent()))
   t('and names which one', await p.evaluate(() => /in "/.test(document.getElementById('paperToastHost').textContent)))
+  t('(not in paper mode before the press)', await p.evaluate(() => localStorage.getItem('walletAddr') !== '__paper__'))
   await act.first().click()
-  const inPaper = await p.evaluate(async () => { for (let i = 0; i < 40; i++) { if ((await import('/src/paper.js')).isPaper()) return true; await new Promise(r => setTimeout(r, 100)) } return false })
+  // Read from what entering paper mode writes, NOT by importing /src/paper.js: that path exists on the
+  // dev server only, and CI tests the production build -- the import failed there and blocked four deploys.
+  const inPaper = await p.evaluate(async () => { for (let i = 0; i < 40; i++) { if (localStorage.getItem('walletAddr') === '__paper__') return true; await new Promise(r => setTimeout(r, 100)) } return false })
   t('and pressing it switches to the paper account', inPaper)
 
   t('no page errors', errs.length === 0, errs)
